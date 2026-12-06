@@ -1,0 +1,84 @@
+<resources>
+    <string name="app_name">SetuCare</string>
+    <string name="app_tagline">Simple screen &amp; voice help for family</string>
+
+    <!-- Role selection -->
+    <string name="home_parent_title">I Need Help</string>
+    <string name="home_parent_badge">Parent Mode</string>
+    <string name="home_parent_subtitle">Share your screen &amp; see where to tap</string>
+    <string name="home_helper_title">Help Someone</string>
+    <string name="home_helper_badge">Helper Mode</string>
+    <string name="home_helper_subtitle">View screen, talk &amp; guide with taps</string>
+    <string name="home_signaling_ready">Signaling server configured</string>
+    <string name="home_signaling_placeholder_title">Server URL Not Set Yet</string>
+    <string name="home_signaling_placeholder_body">Edit SIGNALING_URL in AppConfig.kt before connecting two phones.</string>
+
+    <!-- Navigation & common -->
+    <string name="action_back">Back</string>
+    <string name="action_retry">Try Again</string>
+    <string name="action_allow">Allow</string>
+    <string name="action_open_settings">Open Settings</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_needed">Needed</string>
+
+    <!-- Parent Mode -->
+    <string name="parent_screen_title">Get Help</string>
+    <string name="parent_checklist_title">Quick 3-Step Setup</string>
+    <string name="parent_checklist_subtitle">Check these once so your family can talk to you and show where to tap.</string>
+    <string name="parent_perm_notifications_title">1. Notifications</string>
+    <string name="parent_perm_notifications_desc">Keeps your live help session running safely in the background.</string>
+    <string name="parent_perm_mic_title">2. Microphone</string>
+    <string name="parent_perm_mic_desc">Lets you speak with your family helper during screen sharing.</string>
+    <string name="parent_perm_overlay_title">3. Show Tap Pointer Over Apps</string>
+    <string name="parent_perm_overlay_desc">Lets the glowing tap ring appear on top of WhatsApp, Settings, or any app.</string>
+    <string name="parent_code_section_title">Enter 6-Digit Help Code</string>
+    <string name="parent_code_section_hint">Ask your family member for the 6-digit code shown on their phone.</string>
+    <string name="parent_code_clear">Clear Code</string>
+    <string name="parent_connect_button">Connect</string>
+    <string name="parent_connecting_button">Connecting…</string>
+    <string name="parent_setup_incomplete_hint">Please allow the highlighted setup steps above first.</string>
+    <string name="parent_active_banner_title">Connected &amp; Sharing Screen</string>
+    <string name="parent_active_banner_body">Connected — You can now press Home and open WhatsApp or any app.</string>
+    <string name="parent_active_paused_title">Screen Paused for Privacy</string>
+    <string name="parent_active_paused_body">Your screen is hidden right now. Voice call is still active.</string>
+    <string name="parent_pause_privacy">Pause Screen (Privacy)</string>
+    <string name="parent_resume_screen">Resume Screen</string>
+    <string name="parent_end_help">End Help</string>
+    <string name="parent_mic_mute">Mute Mic</string>
+    <string name="parent_mic_unmute">Unmute Mic</string>
+    <string name="parent_speaker_on">Speaker On</string>
+    <string name="parent_speaker_off">Earpiece</string>
+    <string name="parent_projection_denied">Screen sharing permission was cancelled. Tap Connect to try again.</string>
+
+    <!-- Helper Mode -->
+    <string name="helper_screen_title">Help Family</string>
+    <string name="helper_code_card_title">Your 6-Digit Help Code</string>
+    <string name="helper_waiting_message">Ask your parent to enter this code and tap Connect.</string>
+    <string name="helper_creating_room">Creating private help room…</string>
+    <string name="helper_copy_code">Copy Code</string>
+    <string name="helper_code_copied">Code copied</string>
+    <string name="helper_share_whatsapp">Share on WhatsApp</string>
+    <string name="helper_share_message">Open %1$s on your phone, tap I Need Help, and enter this 6-digit code: %2$s</string>
+    <string name="helper_tap_hint">Tap anywhere on screen to show where to press</string>
+    <string name="helper_connecting_video">Connecting to your parent’s screen…</string>
+    <string name="helper_privacy_paused_title">Screen Paused for Privacy</string>
+    <string name="helper_privacy_paused_body">Parent paused screen for privacy (UPI / Banking). Voice call is still active.</string>
+    <string name="helper_end_session">End</string>
+    <string name="helper_peer_disconnected">Your parent ended the help session.</string>
+
+    <!-- Overlay & Notification -->
+    <string name="overlay_pill_live">Helping</string>
+    <string name="overlay_pill_paused">Paused</string>
+    <string name="overlay_pill_pause">Pause</string>
+    <string name="overlay_pill_resume">Resume</string>
+    <string name="overlay_pill_end">End</string>
+    <string name="overlay_tap_here">Tap here</string>
+    <string name="notification_channel_name">Live Help Session</string>
+    <string name="notification_channel_desc">Shows when your screen and voice are being shared with family.</string>
+    <string name="notification_title">SetuCare Help Active</string>
+    <string name="notification_text_live">Sharing screen &amp; voice with family. Tap Stop Help anytime.</string>
+    <string name="notification_text_paused">Screen paused for privacy. Voice call is still active.</string>
+    <string name="notification_action_stop">Stop Help</string>
+    <string name="notification_action_pause">Pause</string>
+    <string name="notification_action_resume">Resume</string>
+</resources>

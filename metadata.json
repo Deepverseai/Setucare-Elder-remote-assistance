@@ -1,0 +1,6 @@
+{
+  "name": "SetuCare",
+  "description": "Remote screen guidance and live voice assistance for family members to help elderly relatives.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

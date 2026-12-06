@@ -1,0 +1,965 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
+import com.example.ui.theme.HighContrastCrimson
+import com.example.ui.theme.WarmTerracotta
+import com.example.viewmodel.HelperSessionPhase
+import com.example.viewmodel.HelperUiState
+import com.example.viewmodel.HelperViewModel
+import com.example.viewmodel.LocalTapFeedback
+import com.setucare.app.config.AppConfig
+import io.getstream.webrtc.android.ui.VideoTextureViewRenderer
+import kotlinx.coroutines.delay
+import org.webrtc.EglBase
+import org.webrtc.RendererCommon
+import org.webrtc.VideoTrack
+import kotlin.math.roundToInt
+
+@Composable
+fun HelperScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: HelperViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Voice audio track automatically picks up once granted */ }
+
+    LaunchedEffect(Unit) {
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!micGranted) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val handleExit: () -> Unit = {
+        viewModel.endSession()
+        onNavigateBack()
+    }
+
+    BackHandler {
+        handleExit()
+    }
+
+    val isLiveGuidance = uiState.phase == HelperSessionPhase.CONNECTING_PEER ||
+        uiState.phase == HelperSessionPhase.ACTIVE
+
+    if (isLiveGuidance) {
+        HelperLiveGuidanceScreen(
+            uiState = uiState,
+            eglBaseContext = viewModel.eglBaseContext,
+            onTapVideo = { normX, normY, localX, localY ->
+                viewModel.sendTapGesture(normX, normY, localX, localY)
+            },
+            onTapFeedbackDone = viewModel::clearLocalTapFeedback,
+            onToggleMic = viewModel::toggleMic,
+            onToggleSpeaker = viewModel::toggleSpeaker,
+            onEndSession = handleExit
+        )
+    } else {
+        HelperCodeGenerationScreen(
+            uiState = uiState,
+            onNavigateBack = handleExit,
+            onRetry = viewModel::startNewRoom
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HelperCodeGenerationScreen(
+    uiState: HelperUiState,
+    onNavigateBack: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    var copiedRecently by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedRecently) {
+        if (copiedRecently) {
+            delay(2000L)
+            copiedRecently = false
+        }
+    }
+
+    Scaffold(
+        containerColor = colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.helper_screen_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                navigationIcon = {
+                    TextButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .testTag("helper_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_back),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colorScheme.background,
+                    titleContentColor = colorScheme.onBackground
+                )
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                when (uiState.phase) {
+                    HelperSessionPhase.CREATING_ROOM -> {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                            border = BorderStroke(1.dp, colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = colorScheme.primary,
+                                    strokeWidth = 4.dp,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.helper_creating_room),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    HelperSessionPhase.WAITING_FOR_PARENT -> {
+                        // Oversized Pairing Code Card
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                            border = BorderStroke(1.5.dp, colorScheme.outline),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.helper_code_card_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.5.dp, colorScheme.primary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = uiState.formattedRoomCode,
+                                        style = MaterialTheme.typography.displayLarge.copy(
+                                            fontSize = 44.sp,
+                                            letterSpacing = 4.sp
+                                        ),
+                                        color = colorScheme.onPrimaryContainer,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 22.dp)
+                                            .testTag("helper_room_code_text")
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        shareCodeViaWhatsApp(context, uiState.roomCode)
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colorScheme.primary,
+                                        contentColor = colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(60.dp)
+                                        .testTag("helper_share_whatsapp_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Share,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(R.string.helper_share_whatsapp),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(
+                                            ClipData.newPlainText("SetuCare Code", uiState.roomCode)
+                                        )
+                                        copiedRecently = true
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.5.dp, colorScheme.outline),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(58.dp)
+                                        .testTag("helper_copy_code_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (copiedRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(
+                                            if (copiedRecently) R.string.helper_code_copied else R.string.helper_copy_code
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+
+                        // Animated Waiting Indicator Card
+                        WaitingForParentPulseCard()
+                    }
+
+                    HelperSessionPhase.PEER_ENDED -> {
+                        HelperStatusActionCard(
+                            icon = Icons.Filled.Check,
+                            title = stringResource(R.string.helper_peer_disconnected),
+                            body = "Start a new code whenever your family member needs help again.",
+                            isError = false,
+                            onRetry = onRetry
+                        )
+                    }
+
+                    HelperSessionPhase.ERROR -> {
+                        HelperStatusActionCard(
+                            icon = Icons.Filled.ErrorOutline,
+                            title = "Could Not Connect",
+                            body = uiState.errorMessage ?: "Please check your internet connection and signaling URL.",
+                            isError = true,
+                            onRetry = onRetry
+                        )
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WaitingForParentPulseCard() {
+    val colorScheme = MaterialTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "waiting_pulse")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = colorScheme.secondaryContainer.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(18.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.secondary.copy(alpha = pulseAlpha))
+            )
+            Text(
+                text = stringResource(R.string.helper_waiting_message),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colorScheme.onSecondaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun HelperStatusActionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String,
+    isError: Boolean,
+    onRetry: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) colorScheme.errorContainer else colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, if (isError) colorScheme.error.copy(alpha = 0.4f) else colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isError) colorScheme.error else colorScheme.primary,
+                modifier = Modifier.size(44.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = if (isError) colorScheme.onErrorContainer else colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (isError) colorScheme.onErrorContainer else colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onRetry,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .testTag("helper_retry_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.action_retry),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelperLiveGuidanceScreen(
+    uiState: HelperUiState,
+    eglBaseContext: EglBase.Context?,
+    onTapVideo: (normX: Float, normY: Float, localX: Float, localY: Float) -> Unit,
+    onTapFeedbackDone: (Long) -> Unit,
+    onToggleMic: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onEndSession: () -> Unit
+) {
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var frameWidth by remember { mutableIntStateOf(0) }
+    var frameHeight by remember { mutableIntStateOf(0) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0E1110))
+    ) {
+        // Full-Screen Remote Video Canvas + Normalized Aspect-Ratio Tap Capture
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { containerSize = it }
+                .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
+                    detectTapGestures { offset ->
+                        if (uiState.isPrivacyPaused) return@detectTapGestures
+                        val (normX, normY) = computeNormalizedVideoTap(
+                            tapOffset = offset,
+                            containerSize = containerSize,
+                            videoWidth = frameWidth,
+                            videoHeight = frameHeight
+                        )
+                        onTapVideo(normX, normY, offset.x, offset.y)
+                    }
+                }
+                .testTag("helper_video_touch_surface"),
+            contentAlignment = Alignment.Center
+        ) {
+            if (uiState.remoteVideoTrack != null && eglBaseContext != null) {
+                RemoteScreenVideoView(
+                    videoTrack = uiState.remoteVideoTrack,
+                    eglBaseContext = eglBaseContext,
+                    onFrameResolutionChanged = { w, h ->
+                        frameWidth = w
+                        frameHeight = h
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(32.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = WarmTerracotta,
+                        strokeWidth = 4.dp,
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.helper_connecting_video),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Local tap confirmation ripple on Helper's screen
+            LocalTapConfirmationRipple(
+                tapFeedback = uiState.localTapFeedback,
+                onFinished = onTapFeedbackDone
+            )
+
+            // Privacy Paused Overlay Banner
+            AnimatedVisibility(
+                visible = uiState.isPrivacyPaused,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(200))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xEB141715))
+                        .padding(28.dp)
+                        .testTag("helper_privacy_paused_overlay"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color(0xFF232925),
+                        border = BorderStroke(1.5.dp, WarmTerracotta),
+                        modifier = Modifier.widthIn(max = 420.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(WarmTerracotta.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = null,
+                                    tint = WarmTerracotta,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.helper_privacy_paused_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = stringResource(R.string.helper_privacy_paused_body),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color(0xFFDDE3DE),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top Floating Guidance Hint Pill
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC1C1B1F),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.TouchApp,
+                    contentDescription = null,
+                    tint = WarmTerracotta,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.helper_tap_hint),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White
+                )
+            }
+        }
+
+        // Bottom Control Bar (Mic, Speakerphone, End Session) respecting system navigation bar insets
+        Surface(
+            color = Color(0xEB151816),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onToggleMic,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (uiState.isMicMuted) WarmTerracotta else Color(0xFF2B312D),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .testTag("helper_mic_button")
+                ) {
+                    Icon(
+                        imageVector = if (uiState.isMicMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (uiState.isMicMuted) R.string.parent_mic_unmute else R.string.parent_mic_mute
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                }
+
+                Button(
+                    onClick = onToggleSpeaker,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (uiState.isSpeakerOn) Color(0xFF2E6F40) else Color(0xFF2B312D),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .testTag("helper_speaker_button")
+                ) {
+                    Icon(
+                        imageVector = if (uiState.isSpeakerOn) {
+                            Icons.AutoMirrored.Filled.VolumeUp
+                        } else {
+                            Icons.AutoMirrored.Filled.VolumeOff
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (uiState.isSpeakerOn) R.string.parent_speaker_on else R.string.parent_speaker_off
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                }
+
+                Button(
+                    onClick = onEndSession,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HighContrastCrimson,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .height(56.dp)
+                        .testTag("helper_end_session_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CallEnd,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.helper_end_session),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteScreenVideoView(
+    videoTrack: VideoTrack,
+    eglBaseContext: EglBase.Context,
+    onFrameResolutionChanged: (width: Int, height: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val renderer = remember(context, eglBaseContext) {
+        VideoTextureViewRenderer(context).apply {
+            init(
+                eglBaseContext,
+                object : RendererCommon.RendererEvents {
+                    override fun onFirstFrameRendered() = Unit
+
+                    override fun onFrameResolutionChanged(
+                        videoWidth: Int,
+                        videoHeight: Int,
+                        rotation: Int
+                    ) {
+                        val effectiveW = if (rotation == 90 || rotation == 270) videoHeight else videoWidth
+                        val effectiveH = if (rotation == 90 || rotation == 270) videoWidth else videoHeight
+                        onFrameResolutionChanged(effectiveW, effectiveH)
+                    }
+                }
+            )
+            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+            setMirror(false)
+        }
+    }
+
+    DisposableEffect(renderer, videoTrack) {
+        videoTrack.addSink(renderer)
+        onDispose {
+            try {
+                videoTrack.removeSink(renderer)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    AndroidView(
+        factory = { renderer },
+        onRelease = { view ->
+            try {
+                videoTrack.removeSink(view)
+            } catch (_: Exception) {
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun LocalTapConfirmationRipple(
+    tapFeedback: LocalTapFeedback?,
+    onFinished: (Long) -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tapFeedback?.eventId) {
+        if (tapFeedback == null) {
+            visible = false
+        } else {
+            visible = true
+            delay(850L)
+            visible = false
+            delay(180L)
+            onFinished(tapFeedback.eventId)
+        }
+    }
+
+    val tap = tapFeedback ?: return
+    val sizeDp = 88.dp
+    val halfPx = with(LocalDensity.current) { (sizeDp / 2).toPx() }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(180)),
+        modifier = Modifier
+            .fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = (tap.offsetX - halfPx).roundToInt(),
+                            y = (tap.offsetY - halfPx).roundToInt()
+                        )
+                    }
+                    .size(sizeDp)
+            ) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                drawCircle(
+                    color = WarmTerracotta.copy(alpha = 0.25f),
+                    radius = size.minDimension * 0.44f,
+                    center = center
+                )
+                drawCircle(
+                    color = WarmTerracotta,
+                    radius = size.minDimension * 0.42f,
+                    center = center,
+                    style = Stroke(width = 4.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 9.dp.toPx(),
+                    center = center
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Computes exact normalized [0f..1f] coordinates inside the rendered video frame
+ * when displayed with `SCALE_ASPECT_FIT` letterboxing/pillarboxing.
+ */
+internal fun computeNormalizedVideoTap(
+    tapOffset: Offset,
+    containerSize: IntSize,
+    videoWidth: Int,
+    videoHeight: Int
+): Pair<Float, Float> {
+    if (containerSize.width <= 0 || containerSize.height <= 0) return 0.5f to 0.5f
+
+    val containerW = containerSize.width.toFloat()
+    val containerH = containerSize.height.toFloat()
+
+    if (videoWidth <= 0 || videoHeight <= 0) {
+        return (tapOffset.x / containerW).coerceIn(0f, 1f) to
+            (tapOffset.y / containerH).coerceIn(0f, 1f)
+    }
+
+    val containerAspect = containerW / containerH
+    val videoAspect = videoWidth.toFloat() / videoHeight.toFloat()
+
+    val renderedW: Float
+    val renderedH: Float
+    val videoLeft: Float
+    val videoTop: Float
+
+    if (videoAspect > containerAspect) {
+        // Letterboxed (black bars top & bottom)
+        renderedW = containerW
+        renderedH = containerW / videoAspect
+        videoLeft = 0f
+        videoTop = (containerH - renderedH) / 2f
+    } else {
+        // Pillarboxed (black bars left & right)
+        renderedH = containerH
+        renderedW = containerH * videoAspect
+        videoLeft = (containerW - renderedW) / 2f
+        videoTop = 0f
+    }
+
+    val normX = ((tapOffset.x - videoLeft) / renderedW).coerceIn(0f, 1f)
+    val normY = ((tapOffset.y - videoTop) / renderedH).coerceIn(0f, 1f)
+    return normX to normY
+}
+
+private fun shareCodeViaWhatsApp(context: Context, roomCode: String) {
+    val shareBody = context.getString(
+        R.string.helper_share_message,
+        AppConfig.APP_DISPLAY_NAME,
+        roomCode
+    )
+
+    val whatsappIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        setPackage("com.whatsapp")
+        putExtra(Intent.EXTRA_TEXT, shareBody)
+    }
+
+    try {
+        context.startActivity(whatsappIntent)
+    } catch (_: Exception) {
+        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareBody)
+        }
+        context.startActivity(Intent.createChooser(fallbackIntent, context.getString(R.string.helper_share_whatsapp)))
+    }
+}
