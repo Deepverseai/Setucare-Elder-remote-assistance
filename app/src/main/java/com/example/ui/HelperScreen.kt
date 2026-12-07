@@ -923,15 +923,16 @@ private fun HelperLiveVideoCanvas(
                         totalDragY += dragAmount
                     },
                     onDragEnd = {
-                        if (uiState.isPrivacyPaused || abs(totalDragY) < 48f) return@detectVerticalDragGestures
-                        val direction = if (totalDragY < 0f) SwipeDirection.UP else SwipeDirection.DOWN
-                        val (normX, normY) = computeNormalizedVideoTap(
-                            tapOffset = dragStart,
-                            containerSize = containerSize,
-                            videoWidth = frameWidth,
-                            videoHeight = frameHeight
-                        )
-                        onSwipeVideo(direction, normX, normY, dragStart.x, dragStart.y)
+                        if (!uiState.isPrivacyPaused && abs(totalDragY) >= 48f) {
+                            val direction = if (totalDragY < 0f) SwipeDirection.UP else SwipeDirection.DOWN
+                            val (normX, normY) = computeNormalizedVideoTap(
+                                tapOffset = dragStart,
+                                containerSize = containerSize,
+                                videoWidth = frameWidth,
+                                videoHeight = frameHeight
+                            )
+                            onSwipeVideo(direction, normX, normY, dragStart.x, dragStart.y)
+                        }
                     }
                 )
             }
