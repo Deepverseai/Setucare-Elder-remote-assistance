@@ -63,15 +63,19 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
     private var signalingJobs: MutableList<Job> = mutableListOf()
     private var webRtcJobs: MutableList<Job> = mutableListOf()
     private var tapCounter: Long = 0L
+    private var hasInitializedRoom: Boolean = false
 
     val eglBaseContext: EglBase.Context?
         get() = webRtcManager?.eglBaseContext
 
-    init {
-        startNewRoom()
+    fun ensureRoomStarted() {
+        if (!hasInitializedRoom) {
+            startNewRoom()
+        }
     }
 
     fun startNewRoom() {
+        hasInitializedRoom = true
         cleanupSession()
 
         _uiState.value = HelperUiState(phase = HelperSessionPhase.CREATING_ROOM)

@@ -65,6 +65,8 @@
     <string name="helper_privacy_paused_body">Parent paused screen for privacy (UPI / Banking). Voice call is still active.</string>
     <string name="helper_end_session">End</string>
     <string name="helper_peer_disconnected">Your parent ended the help session.</string>
+    <string name="helper_mic_permission_title">Microphone Needed for Voice Call</string>
+    <string name="helper_mic_permission_body">Please allow microphone access so you can talk with your parent while guiding them.</string>
 
     <!-- Overlay & Notification -->
     <string name="overlay_pill_live">Helping</string>

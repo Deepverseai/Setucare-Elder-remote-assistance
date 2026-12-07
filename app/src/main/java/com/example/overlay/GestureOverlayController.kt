@@ -26,6 +26,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -71,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -92,8 +96,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.roundToInt
 
 private data class ActiveTapPointer(
-    val pixelX: Float,
-    val pixelY: Float,
+    val normX: Float,
+    val normY: Float,
     val eventId: Long
 )
 
@@ -118,6 +122,7 @@ class GestureOverlayController(
 
     private var pillView: ComposeView? = null
     private var pillLifecycleOwner: OverlayLifecycleOwner? = null
+    private var pillLayoutParams: WindowManager.LayoutParams? = null
 
     private val activeTapFlow = MutableStateFlow<ActiveTapPointer?>(null)
     private val privacyPausedFlow = MutableStateFlow(false)
@@ -140,13 +145,10 @@ class GestureOverlayController(
             if (pointerView == null) {
                 attachPointerWindow()
             }
-            val (screenW, screenH) = getRealScreenSizePx()
-            val px = (normalizedX.coerceIn(0f, 1f) * screenW)
-            val py = (normalizedY.coerceIn(0f, 1f) * screenH)
             tapSequence += 1L
             activeTapFlow.value = ActiveTapPointer(
-                pixelX = px,
-                pixelY = py,
+                normX = normalizedX.coerceIn(0f, 1f),
+                normY = normalizedY.coerceIn(0f, 1f),
                 eventId = tapSequence
             )
         }
@@ -166,6 +168,7 @@ class GestureOverlayController(
             detachWindow(pillView, pillLifecycleOwner)
             pillView = null
             pillLifecycleOwner = null
+            pillLayoutParams = null
         }
     }
 
@@ -237,7 +240,8 @@ class GestureOverlayController(
                     FloatingMiniControlPill(
                         isPrivacyPaused = isPaused,
                         onTogglePrivacy = onTogglePrivacy,
-                        onEndSession = onEndSession
+                        onEndSession = onEndSession,
+                        onDrag = { dx, dy -> dragControlPill(dx, dy) }
                     )
                 }
             }
@@ -261,9 +265,27 @@ class GestureOverlayController(
             windowManager.addView(composeView, params)
             pillView = composeView
             pillLifecycleOwner = owner
+            pillLayoutParams = params
         } catch (e: Exception) {
             Log.e(TAG, "Failed to attach control pill overlay window", e)
             owner.onDetach()
+        }
+    }
+
+    private fun dragControlPill(deltaX: Float, deltaY: Float) {
+        val view = pillView ?: return
+        val params = pillLayoutParams ?: return
+        val (screenW, screenH) = getRealScreenSizePx()
+        val maxX = (screenW - view.width).coerceAtLeast(0)
+        val maxY = (screenH - view.height).coerceAtLeast(0)
+        params.x = (params.x - deltaX.roundToInt()).coerceIn(0, maxX)
+        params.y = (params.y + deltaY.roundToInt()).coerceIn(0, maxY)
+        try {
+            if (view.isAttachedToWindow) {
+                windowManager.updateViewLayout(view, params)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to update control pill overlay position", e)
         }
     }
 
@@ -316,6 +338,7 @@ private fun TapPointerOverlayLayer(
     onExpired: (Long) -> Unit
 ) {
     var visible by remember { mutableStateOf(false) }
+    var overlaySize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(activeTap?.eventId) {
         if (activeTap == null) {
@@ -329,11 +352,17 @@ private fun TapPointerOverlayLayer(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { overlaySize = it }
+    ) {
         val tap = activeTap
-        if (tap != null) {
+        if (tap != null && overlaySize.width > 0 && overlaySize.height > 0) {
             val pointerBoxSize = 136.dp
             val halfSizePx = with(LocalDensity.current) { (pointerBoxSize / 2).toPx() }
+            val pixelX = tap.normX * overlaySize.width.toFloat()
+            val pixelY = tap.normY * overlaySize.height.toFloat()
 
             AnimatedVisibility(
                 visible = visible,
@@ -341,8 +370,8 @@ private fun TapPointerOverlayLayer(
                 exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.85f, animationSpec = tween(220)),
                 modifier = Modifier.offset {
                     IntOffset(
-                        x = (tap.pixelX - halfSizePx).roundToInt(),
-                        y = (tap.pixelY - halfSizePx).roundToInt()
+                        x = (pixelX - halfSizePx).roundToInt(),
+                        y = (pixelY - halfSizePx).roundToInt()
                     )
                 }
             ) {
@@ -492,13 +521,21 @@ private fun PureComposeTapRipplePointer() {
 private fun FloatingMiniControlPill(
     isPrivacyPaused: Boolean,
     onTogglePrivacy: () -> Unit,
-    onEndSession: () -> Unit
+    onEndSession: () -> Unit,
+    onDrag: (Float, Float) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = Color(0xF51C1B1F),
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.22f)),
-        modifier = Modifier.shadow(10.dp, RoundedCornerShape(999.dp))
+        modifier = Modifier
+            .shadow(10.dp, RoundedCornerShape(999.dp))
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.x, dragAmount.y)
+                }
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

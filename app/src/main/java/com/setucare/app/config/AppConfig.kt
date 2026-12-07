@@ -20,7 +20,7 @@ object AppConfig {
      * WebSocket URL for the Node.js `ws` signaling server (e.g. Render / Koyeb / Railway).
      * Replace this placeholder with your deployed `wss://` endpoint before connecting two phones.
      */
-    const val SIGNALING_URL: String = "wss://REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"
+    const val SIGNALING_URL: String = "wss://setucare-uivu.onrender.com"
 
     private const val SIGNALING_PLACEHOLDER: String = "REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"
 
@@ -29,8 +29,13 @@ object AppConfig {
      * to a valid ws:// or wss:// URL.
      */
     val isSignalingConfigured: Boolean
-        get() = !SIGNALING_URL.contains(SIGNALING_PLACEHOLDER) &&
-            (SIGNALING_URL.startsWith("wss://") || SIGNALING_URL.startsWith("ws://"))
+        get() = isValidSignalingUrl(SIGNALING_URL)
+
+    fun isValidSignalingUrl(url: String): Boolean {
+        return url.isNotBlank() &&
+            !url.contains(SIGNALING_PLACEHOLDER) &&
+            (url.startsWith("wss://") || url.startsWith("ws://"))
+    }
 
     /**
      * ICE servers for WebRTC NAT traversal.

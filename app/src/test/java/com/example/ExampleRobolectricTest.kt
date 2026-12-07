@@ -8,6 +8,7 @@ import com.example.ui.computeNormalizedVideoTap
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,8 +26,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `placeholder signaling url is detected as unconfigured`() {
-        assertFalse(AppConfig.isSignalingConfigured)
+    fun `configured signaling url passes validation`() {
+        assertTrue(AppConfig.isSignalingConfigured)
+        assertFalse(AppConfig.isValidSignalingUrl("wss://REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"))
     }
 
     @Test

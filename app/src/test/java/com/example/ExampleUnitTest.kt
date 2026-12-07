@@ -6,13 +6,16 @@ import com.example.ui.computeNormalizedVideoTap
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExampleUnitTest {
 
     @Test
-    fun `placeholder signaling url is detected as unconfigured`() {
-        assertFalse(AppConfig.isSignalingConfigured)
+    fun `signaling url is configured with wss endpoint and rejects placeholder`() {
+        assertTrue(AppConfig.isSignalingConfigured)
+        assertFalse(AppConfig.isValidSignalingUrl("wss://REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"))
+        assertFalse(AppConfig.isValidSignalingUrl("https://setucare-uivu.onrender.com"))
         assertEquals("SetuCare", AppConfig.APP_DISPLAY_NAME)
     }
 

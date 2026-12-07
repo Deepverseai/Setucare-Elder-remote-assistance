@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# WebRTC JNI classes must not be obfuscated or stripped in release builds
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+-keep class io.getstream.webrtc.** { *; }
+
+# Lottie Compose
+-keep class com.airbnb.lottie.** { *; }

@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
@@ -10,6 +11,9 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,22 +132,38 @@ fun ParentScreen(
         viewModel.refreshPermissions(context)
     }
 
-    // Launch MediaProjection consent prompt immediately upon ROOM_JOINED
+    var consentLaunchedForSession by rememberSaveable { mutableStateOf(false) }
+
+    // Launch MediaProjection consent prompt immediately upon ROOM_JOINED (once per session)
     LaunchedEffect(uiState.session.phase) {
         if (uiState.session.phase == ParentSessionPhase.AWAITING_CAPTURE_CONSENT) {
-            val projectionManager =
-                context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+            if (!consentLaunchedForSession) {
+                consentLaunchedForSession = true
+                val projectionManager =
+                    context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+            }
+        } else {
+            consentLaunchedForSession = false
         }
     }
 
     val isSessionLive = uiState.session.phase == ParentSessionPhase.ACTIVE ||
         uiState.session.phase == ParentSessionPhase.CONNECTING_WEBRTC
+    val isConnectingPreCapture = uiState.session.phase == ParentSessionPhase.JOINING_ROOM ||
+        uiState.session.phase == ParentSessionPhase.AWAITING_CAPTURE_CONSENT
 
     BackHandler {
-        if (!isSessionLive) {
-            viewModel.dismissError()
-            onNavigateBack()
+        when {
+            isSessionLive -> (context as? Activity)?.moveTaskToBack(true)
+            isConnectingPreCapture -> {
+                viewModel.endHelpSession(context)
+                onNavigateBack()
+            }
+            else -> {
+                viewModel.dismissError()
+                onNavigateBack()
+            }
         }
     }
 
@@ -160,8 +180,10 @@ fun ParentScreen(
                 navigationIcon = {
                     TextButton(
                         onClick = {
-                            if (isSessionLive) {
+                            if (isSessionLive || isConnectingPreCapture) {
                                 viewModel.endHelpSession(context)
+                            } else {
+                                viewModel.dismissError()
                             }
                             onNavigateBack()
                         },

@@ -99,6 +99,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -123,17 +125,37 @@ fun HelperScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var requestedInitialMic by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { /* Voice audio track automatically picks up once granted */ }
-
-    LaunchedEffect(Unit) {
-        val micGranted = ContextCompat.checkSelfPermission(
+    ) { granted ->
+        hasMicPermission = granted || ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (!micGranted) {
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasMicPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    LaunchedEffect(hasMicPermission) {
+        if (hasMicPermission) {
+            viewModel.ensureRoomStarted()
+        } else if (!requestedInitialMic) {
+            requestedInitialMic = true
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -150,7 +172,12 @@ fun HelperScreen(
     val isLiveGuidance = uiState.phase == HelperSessionPhase.CONNECTING_PEER ||
         uiState.phase == HelperSessionPhase.ACTIVE
 
-    if (isLiveGuidance) {
+    if (!hasMicPermission) {
+        HelperMicPermissionScreen(
+            onNavigateBack = handleExit,
+            onRequestMic = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+        )
+    } else if (isLiveGuidance) {
         HelperLiveGuidanceScreen(
             uiState = uiState,
             eglBaseContext = viewModel.eglBaseContext,
@@ -168,6 +195,110 @@ fun HelperScreen(
             onNavigateBack = handleExit,
             onRetry = viewModel::startNewRoom
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HelperMicPermissionScreen(
+    onNavigateBack: () -> Unit,
+    onRequestMic: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Scaffold(
+        containerColor = colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.helper_screen_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                navigationIcon = {
+                    TextButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.padding(start = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_back),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colorScheme.background,
+                    titleContentColor = colorScheme.onBackground
+                )
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(20.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                border = BorderStroke(1.dp, colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.helper_mic_permission_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = stringResource(R.string.helper_mic_permission_body),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = onRequestMic,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .testTag("helper_allow_mic_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_allow),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -525,15 +656,16 @@ private fun HelperLiveGuidanceScreen(
     var frameWidth by remember { mutableIntStateOf(0) }
     var frameHeight by remember { mutableIntStateOf(0) }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0E1110))
     ) {
-        // Full-Screen Remote Video Canvas + Normalized Aspect-Ratio Tap Capture
+        // Video Canvas + Normalized Aspect-Ratio Tap Capture (strictly above bottom bar)
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .onSizeChanged { containerSize = it }
                 .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
                     detectTapGestures { offset ->
@@ -641,45 +773,43 @@ private fun HelperLiveGuidanceScreen(
                     }
                 }
             }
-        }
 
-        // Top Floating Guidance Hint Pill
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xCC1C1B1F),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            // Top Floating Guidance Hint Pill
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xCC1C1B1F),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.TouchApp,
-                    contentDescription = null,
-                    tint = WarmTerracotta,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = stringResource(R.string.helper_tap_hint),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.TouchApp,
+                        contentDescription = null,
+                        tint = WarmTerracotta,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.helper_tap_hint),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White
+                    )
+                }
             }
         }
 
-        // Bottom Control Bar (Mic, Speakerphone, End Session) respecting system navigation bar insets
+        // Bottom Control Bar (Mic, Speakerphone, End Session) below the video area
         Surface(
             color = Color(0xEB151816),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
@@ -784,46 +914,55 @@ private fun RemoteScreenVideoView(
     onFrameResolutionChanged: (width: Int, height: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val renderer = remember(context, eglBaseContext) {
-        VideoTextureViewRenderer(context).apply {
-            init(
-                eglBaseContext,
-                object : RendererCommon.RendererEvents {
-                    override fun onFirstFrameRendered() = Unit
+    var activeRenderer by remember { mutableStateOf<VideoTextureViewRenderer?>(null) }
 
-                    override fun onFrameResolutionChanged(
-                        videoWidth: Int,
-                        videoHeight: Int,
-                        rotation: Int
-                    ) {
-                        val effectiveW = if (rotation == 90 || rotation == 270) videoHeight else videoWidth
-                        val effectiveH = if (rotation == 90 || rotation == 270) videoWidth else videoHeight
-                        onFrameResolutionChanged(effectiveW, effectiveH)
-                    }
-                }
-            )
-            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-            setMirror(false)
+    DisposableEffect(activeRenderer, videoTrack) {
+        val renderer = activeRenderer
+        if (renderer != null) {
+            videoTrack.addSink(renderer)
         }
-    }
-
-    DisposableEffect(renderer, videoTrack) {
-        videoTrack.addSink(renderer)
         onDispose {
-            try {
-                videoTrack.removeSink(renderer)
-            } catch (_: Exception) {
+            if (renderer != null) {
+                try {
+                    videoTrack.removeSink(renderer)
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
     AndroidView(
-        factory = { renderer },
+        factory = { viewContext ->
+            VideoTextureViewRenderer(viewContext).apply {
+                init(
+                    eglBaseContext,
+                    object : RendererCommon.RendererEvents {
+                        override fun onFirstFrameRendered() = Unit
+
+                        override fun onFrameResolutionChanged(
+                            videoWidth: Int,
+                            videoHeight: Int,
+                            rotation: Int
+                        ) {
+                            val effectiveW = if (rotation == 90 || rotation == 270) videoHeight else videoWidth
+                            val effectiveH = if (rotation == 90 || rotation == 270) videoWidth else videoHeight
+                            onFrameResolutionChanged(effectiveW, effectiveH)
+                        }
+                    }
+                )
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                setMirror(false)
+            }.also { created ->
+                activeRenderer = created
+            }
+        },
         onRelease = { view ->
             try {
                 videoTrack.removeSink(view)
             } catch (_: Exception) {
+            }
+            if (activeRenderer === view) {
+                activeRenderer = null
             }
         },
         modifier = modifier
