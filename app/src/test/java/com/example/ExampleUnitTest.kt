@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.example.ui.computeFittedVideoBounds
 import com.example.ui.computeNormalizedVideoTap
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
@@ -59,5 +60,18 @@ class ExampleUnitTest {
         )
         assertEquals(1f, rightEdgeX, 0.001f)
         assertEquals(1f, bottomEdgeY, 0.001f)
+    }
+
+    @Test
+    fun `computeFittedVideoBounds preserves full portrait frame when container is shorter`() {
+        val bounds = computeFittedVideoBounds(
+            containerSize = IntSize(1080, 1900),
+            videoWidth = 720,
+            videoHeight = 1600
+        )
+        assertEquals(1900f, bounds.height, 0.5f)
+        assertEquals(855f, bounds.width, 0.5f)
+        assertEquals(112.5f, bounds.left, 0.5f)
+        assertEquals(0f, bounds.top, 0.5f)
     }
 }

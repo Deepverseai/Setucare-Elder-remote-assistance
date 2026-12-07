@@ -661,7 +661,37 @@ private fun HelperLiveGuidanceScreen(
             .fillMaxSize()
             .background(Color(0xFF0E1110))
     ) {
-        // Video Canvas + Normalized Aspect-Ratio Tap Capture (strictly above bottom bar)
+        // Slim Top Guidance Header Bar above the video area (never overlaps mirrored screen)
+        Surface(
+            color = Color(0xFF151816),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.TouchApp,
+                    contentDescription = null,
+                    tint = WarmTerracotta,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.helper_tap_hint),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Video Canvas + Normalized Aspect-Ratio Tap Capture (strictly between top header & bottom bar)
         HelperLiveVideoCanvas(
             uiState = uiState,
             eglBaseContext = eglBaseContext,
@@ -815,11 +845,29 @@ private fun HelperLiveVideoCanvas(
         contentAlignment = Alignment.Center
     ) {
         if (uiState.remoteVideoTrack != null && eglBaseContext != null) {
+            val fittedBounds = remember(containerSize, frameWidth, frameHeight) {
+                computeFittedVideoBounds(
+                    containerSize = containerSize,
+                    videoWidth = frameWidth,
+                    videoHeight = frameHeight
+                )
+            }
+            val videoModifier = if (fittedBounds.width > 0f && fittedBounds.height > 0f) {
+                with(LocalDensity.current) {
+                    Modifier.size(
+                        width = fittedBounds.width.toDp(),
+                        height = fittedBounds.height.toDp()
+                    )
+                }
+            } else {
+                Modifier.fillMaxSize()
+            }
+
             RemoteScreenVideoView(
                 videoTrack = uiState.remoteVideoTrack,
                 eglBaseContext = eglBaseContext,
                 onFrameResolutionChanged = onFrameResolutionChanged,
-                modifier = Modifier.fillMaxSize()
+                modifier = videoModifier
             )
         } else {
             Column(
@@ -900,35 +948,6 @@ private fun HelperLiveVideoCanvas(
                         )
                     }
                 }
-            }
-        }
-
-        // Top Floating Guidance Hint Pill
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xCC1C1B1F),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.TouchApp,
-                    contentDescription = null,
-                    tint = WarmTerracotta,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = stringResource(R.string.helper_tap_hint),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White
-                )
             }
         }
     }
@@ -1059,24 +1078,31 @@ private fun LocalTapConfirmationRipple(
     }
 }
 
+internal data class FittedVideoBounds(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float
+)
+
 /**
- * Computes exact normalized [0f..1f] coordinates inside the rendered video frame
- * when displayed with `SCALE_ASPECT_FIT` letterboxing/pillarboxing.
+ * Computes the exact aspect-fit rectangle inside [containerSize] for a video frame
+ * of [videoWidth] x [videoHeight] so `VideoTextureViewRenderer` never center-crops edges.
  */
-internal fun computeNormalizedVideoTap(
-    tapOffset: Offset,
+internal fun computeFittedVideoBounds(
     containerSize: IntSize,
     videoWidth: Int,
     videoHeight: Int
-): Pair<Float, Float> {
-    if (containerSize.width <= 0 || containerSize.height <= 0) return 0.5f to 0.5f
+): FittedVideoBounds {
+    if (containerSize.width <= 0 || containerSize.height <= 0) {
+        return FittedVideoBounds(left = 0f, top = 0f, width = 0f, height = 0f)
+    }
 
     val containerW = containerSize.width.toFloat()
     val containerH = containerSize.height.toFloat()
 
     if (videoWidth <= 0 || videoHeight <= 0) {
-        return (tapOffset.x / containerW).coerceIn(0f, 1f) to
-            (tapOffset.y / containerH).coerceIn(0f, 1f)
+        return FittedVideoBounds(left = 0f, top = 0f, width = containerW, height = containerH)
     }
 
     val containerAspect = containerW / containerH
@@ -1101,8 +1127,30 @@ internal fun computeNormalizedVideoTap(
         videoTop = 0f
     }
 
-    val normX = ((tapOffset.x - videoLeft) / renderedW).coerceIn(0f, 1f)
-    val normY = ((tapOffset.y - videoTop) / renderedH).coerceIn(0f, 1f)
+    return FittedVideoBounds(
+        left = videoLeft,
+        top = videoTop,
+        width = renderedW,
+        height = renderedH
+    )
+}
+
+/**
+ * Computes exact normalized [0f..1f] coordinates inside the rendered video frame
+ * when displayed with `SCALE_ASPECT_FIT` letterboxing/pillarboxing.
+ */
+internal fun computeNormalizedVideoTap(
+    tapOffset: Offset,
+    containerSize: IntSize,
+    videoWidth: Int,
+    videoHeight: Int
+): Pair<Float, Float> {
+    if (containerSize.width <= 0 || containerSize.height <= 0) return 0.5f to 0.5f
+    val bounds = computeFittedVideoBounds(containerSize, videoWidth, videoHeight)
+    if (bounds.width <= 0f || bounds.height <= 0f) return 0.5f to 0.5f
+
+    val normX = ((tapOffset.x - bounds.left) / bounds.width).coerceIn(0f, 1f)
+    val normY = ((tapOffset.y - bounds.top) / bounds.height).coerceIn(0f, 1f)
     return normX to normY
 }
 
