@@ -7,6 +7,7 @@ import com.example.signaling.SignalingClient
 import com.example.signaling.SignalingMessage
 import com.example.signaling.SignalingState
 import com.example.webrtc.SessionRole
+import com.example.webrtc.SwipeDirection
 import com.example.webrtc.WebRtcManager
 import com.example.webrtc.WebRtcSessionState
 import com.example.webrtc.WebRtcSignalingCallbacks
@@ -34,6 +35,13 @@ data class LocalTapFeedback(
     val eventId: Long
 )
 
+data class LocalSwipeFeedback(
+    val direction: SwipeDirection,
+    val offsetX: Float?,
+    val offsetY: Float?,
+    val eventId: Long
+)
+
 data class HelperUiState(
     val phase: HelperSessionPhase = HelperSessionPhase.CREATING_ROOM,
     val roomCode: String = "",
@@ -42,6 +50,7 @@ data class HelperUiState(
     val isSpeakerOn: Boolean = false,
     val remoteVideoTrack: VideoTrack? = null,
     val localTapFeedback: LocalTapFeedback? = null,
+    val localSwipeFeedback: LocalSwipeFeedback? = null,
     val errorMessage: String? = null
 ) {
     val formattedRoomCode: String
@@ -256,7 +265,8 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
                     offsetX = localOffsetX,
                     offsetY = localOffsetY,
                     eventId = tapCounter
-                )
+                ),
+                localSwipeFeedback = null
             )
         }
         webRtcManager?.sendTapGesture(normalizedX, normalizedY)
@@ -266,6 +276,38 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { current ->
             if (current.localTapFeedback?.eventId == eventId) {
                 current.copy(localTapFeedback = null)
+            } else {
+                current
+            }
+        }
+    }
+
+    fun sendSwipeGesture(
+        direction: SwipeDirection,
+        normalizedX: Float = 0.5f,
+        normalizedY: Float = 0.5f,
+        localOffsetX: Float? = null,
+        localOffsetY: Float? = null
+    ) {
+        tapCounter += 1L
+        _uiState.update {
+            it.copy(
+                localSwipeFeedback = LocalSwipeFeedback(
+                    direction = direction,
+                    offsetX = localOffsetX,
+                    offsetY = localOffsetY,
+                    eventId = tapCounter
+                ),
+                localTapFeedback = null
+            )
+        }
+        webRtcManager?.sendSwipeGesture(direction, normalizedX, normalizedY)
+    }
+
+    fun clearLocalSwipeFeedback(eventId: Long) {
+        _uiState.update { current ->
+            if (current.localSwipeFeedback?.eventId == eventId) {
+                current.copy(localSwipeFeedback = null)
             } else {
                 current
             }

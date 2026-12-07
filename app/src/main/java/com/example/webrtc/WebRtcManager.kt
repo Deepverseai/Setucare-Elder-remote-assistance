@@ -22,7 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.DataChannel
@@ -66,6 +65,13 @@ sealed interface WebRtcSessionState {
 }
 
 data class RemoteTapEvent(
+    val x: Float,
+    val y: Float,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class RemoteSwipeEvent(
+    val direction: SwipeDirection,
     val x: Float,
     val y: Float,
     val timestampMs: Long = System.currentTimeMillis()
@@ -129,6 +135,12 @@ class WebRtcManager(
         extraBufferCapacity = 32
     )
     val remoteTapEvents: SharedFlow<RemoteTapEvent> = _remoteTapEvents.asSharedFlow()
+
+    private val _remoteSwipeEvents = MutableSharedFlow<RemoteSwipeEvent>(
+        replay = 0,
+        extraBufferCapacity = 32
+    )
+    val remoteSwipeEvents: SharedFlow<RemoteSwipeEvent> = _remoteSwipeEvents.asSharedFlow()
 
     init {
         ensureFactoryInitialized(appContext)
@@ -316,8 +328,9 @@ class WebRtcManager(
         if (isDisposed.get()) return
         val candidate = IceCandidate(sdpMid, sdpMLineIndex, candidateStr)
         scope.launch {
-            val pc = peerConnection
             iceMutex.withLock {
+                if (isDisposed.get()) return@withLock
+                val pc = peerConnection
                 if (pc == null || pc.remoteDescription == null) {
                     pendingRemoteCandidates.add(candidate)
                 } else {
@@ -328,24 +341,21 @@ class WebRtcManager(
     }
 
     fun sendTapGesture(normalizedX: Float, normalizedY: Float): Boolean {
-        val x = normalizedX.coerceIn(0f, 1f)
-        val y = normalizedY.coerceIn(0f, 1f)
-        val payload = JSONObject().apply {
-            put("type", "TAP")
-            put("x", x.toDouble())
-            put("y", y.toDouble())
-        }.toString()
-        return sendDataChannelJson(payload)
+        return sendDataChannelJson(GestureProtocol.encodeTap(normalizedX, normalizedY))
+    }
+
+    fun sendSwipeGesture(
+        direction: SwipeDirection,
+        normalizedX: Float = 0.5f,
+        normalizedY: Float = 0.5f
+    ): Boolean {
+        return sendDataChannelJson(GestureProtocol.encodeSwipe(direction, normalizedX, normalizedY))
     }
 
     fun setPrivacyPaused(paused: Boolean) {
         _isPrivacyPaused.value = paused
         localVideoTrack?.setEnabled(!paused)
-        val payload = JSONObject().apply {
-            put("type", "PRIVACY")
-            put("paused", paused)
-        }.toString()
-        sendDataChannelJson(payload)
+        sendDataChannelJson(GestureProtocol.encodePrivacy(paused))
     }
 
     fun setMicMuted(muted: Boolean) {
@@ -378,6 +388,7 @@ class WebRtcManager(
 
     fun dispose() {
         if (!isDisposed.compareAndSet(false, true)) return
+        scope.cancel()
         _sessionState.value = WebRtcSessionState.Closed
         _remoteVideoTrack.value = null
 
@@ -447,8 +458,6 @@ class WebRtcManager(
             eglBase.release()
         } catch (_: Exception) {
         }
-
-        scope.cancel()
     }
 
     private fun attachLocalAudioTrack(pc: PeerConnection) {
@@ -520,23 +529,21 @@ class WebRtcManager(
     }
 
     private fun handleDataChannelJson(raw: String) {
-        try {
-            val obj = JSONObject(raw)
-            when (obj.optString("type")) {
-                "TAP" -> {
-                    val x = obj.optDouble("x", -1.0).toFloat()
-                    val y = obj.optDouble("y", -1.0).toFloat()
-                    if (x in 0f..1f && y in 0f..1f) {
-                        _remoteTapEvents.tryEmit(RemoteTapEvent(x = x, y = y))
-                    }
-                }
-                "PRIVACY" -> {
-                    val paused = obj.optBoolean("paused", false)
-                    _isPrivacyPaused.value = paused
-                }
+        when (val event = GestureProtocol.decode(raw)) {
+            is DataChannelControlEvent.Tap -> {
+                _remoteTapEvents.tryEmit(RemoteTapEvent(x = event.x, y = event.y))
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Ignoring malformed DataChannel JSON: $raw", e)
+            is DataChannelControlEvent.Swipe -> {
+                _remoteSwipeEvents.tryEmit(
+                    RemoteSwipeEvent(direction = event.direction, x = event.x, y = event.y)
+                )
+            }
+            is DataChannelControlEvent.Privacy -> {
+                _isPrivacyPaused.value = event.paused
+            }
+            null -> {
+                Log.w(TAG, "Ignoring malformed DataChannel JSON: $raw")
+            }
         }
     }
 

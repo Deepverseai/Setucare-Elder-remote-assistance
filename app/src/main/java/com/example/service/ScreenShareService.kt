@@ -243,6 +243,14 @@ class ScreenShareService : Service() {
             }
         }
 
+        serviceScope.launch {
+            manager.remoteSwipeEvents.collect { swipe ->
+                if (!isStopping.get()) {
+                    overlayController?.showSwipe(swipe.direction, swipe.x, swipe.y)
+                }
+            }
+        }
+
         // Step 3: Attach to the active already-joined SignalingClient and replay any
         // buffered OFFER / ICE_CANDIDATE messages that arrived while user tapped Start Now.
         val attachedClient = ParentSessionCoordinator.attachServiceListener { message ->

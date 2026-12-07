@@ -61,13 +61,12 @@ class AudioRoutingController(context: Context) {
     fun setSpeakerphoneEnabled(enabled: Boolean) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val targetType = if (enabled) {
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                val devices = audioManager.availableCommunicationDevices
+                val device = if (enabled) {
+                    devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
                 } else {
-                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    selectPreferredNonSpeakerDevice(devices)
                 }
-                val device = audioManager.availableCommunicationDevices
-                    .firstOrNull { it.type == targetType }
 
                 if (device != null) {
                     audioManager.setCommunicationDevice(device)
@@ -81,6 +80,22 @@ class AudioRoutingController(context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Unable to switch speakerphone state to $enabled", e)
         }
+    }
+
+    private fun selectPreferredNonSpeakerDevice(devices: List<AudioDeviceInfo>): AudioDeviceInfo? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val priorityTypes = listOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        )
+        for (type in priorityTypes) {
+            val match = devices.firstOrNull { it.type == type }
+            if (match != null) return match
+        }
+        return null
     }
 
     fun setMicrophoneMuted(muted: Boolean) {

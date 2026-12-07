@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -61,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -90,12 +93,20 @@ import com.example.ui.theme.DeepSageGreen
 import com.example.ui.theme.HighContrastCrimson
 import com.example.ui.theme.SetuCareTheme
 import com.example.ui.theme.WarmTerracotta
+import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.roundToInt
 
 private data class ActiveTapPointer(
+    val normX: Float,
+    val normY: Float,
+    val eventId: Long
+)
+
+private data class ActiveSwipePointer(
+    val direction: SwipeDirection,
     val normX: Float,
     val normY: Float,
     val eventId: Long
@@ -125,6 +136,7 @@ class GestureOverlayController(
     private var pillLayoutParams: WindowManager.LayoutParams? = null
 
     private val activeTapFlow = MutableStateFlow<ActiveTapPointer?>(null)
+    private val activeSwipeFlow = MutableStateFlow<ActiveSwipePointer?>(null)
     private val privacyPausedFlow = MutableStateFlow(false)
     private var tapSequence = 0L
 
@@ -146,9 +158,27 @@ class GestureOverlayController(
                 attachPointerWindow()
             }
             tapSequence += 1L
+            activeSwipeFlow.value = null
             activeTapFlow.value = ActiveTapPointer(
                 normX = normalizedX.coerceIn(0f, 1f),
                 normY = normalizedY.coerceIn(0f, 1f),
+                eventId = tapSequence
+            )
+        }
+    }
+
+    fun showSwipe(direction: SwipeDirection, normalizedX: Float = 0.5f, normalizedY: Float = 0.5f) {
+        runOnMain {
+            if (!Settings.canDrawOverlays(appContext)) return@runOnMain
+            if (pointerView == null) {
+                attachPointerWindow()
+            }
+            tapSequence += 1L
+            activeTapFlow.value = null
+            activeSwipeFlow.value = ActiveSwipePointer(
+                direction = direction,
+                normX = normalizedX.coerceIn(0.15f, 0.85f),
+                normY = normalizedY.coerceIn(0.25f, 0.75f),
                 eventId = tapSequence
             )
         }
@@ -161,6 +191,7 @@ class GestureOverlayController(
     fun hideAll() {
         runOnMain {
             activeTapFlow.value = null
+            activeSwipeFlow.value = null
             detachWindow(pointerView, pointerLifecycleOwner)
             pointerView = null
             pointerLifecycleOwner = null
@@ -184,12 +215,19 @@ class GestureOverlayController(
             setContent {
                 SetuCareTheme {
                     val activeTap by activeTapFlow.collectAsState()
+                    val activeSwipe by activeSwipeFlow.collectAsState()
                     TapPointerOverlayLayer(
                         activeTap = activeTap,
+                        activeSwipe = activeSwipe,
                         lottieResId = pointerLottieResId,
-                        onExpired = { expiredId ->
+                        onTapExpired = { expiredId ->
                             if (activeTapFlow.value?.eventId == expiredId) {
                                 activeTapFlow.value = null
+                            }
+                        },
+                        onSwipeExpired = { expiredId ->
+                            if (activeSwipeFlow.value?.eventId == expiredId) {
+                                activeSwipeFlow.value = null
                             }
                         }
                     )
@@ -334,21 +372,36 @@ class GestureOverlayController(
 @Composable
 private fun TapPointerOverlayLayer(
     activeTap: ActiveTapPointer?,
+    activeSwipe: ActiveSwipePointer?,
     @RawRes lottieResId: Int?,
-    onExpired: (Long) -> Unit
+    onTapExpired: (Long) -> Unit,
+    onSwipeExpired: (Long) -> Unit
 ) {
-    var visible by remember { mutableStateOf(false) }
+    var tapVisible by remember { mutableStateOf(false) }
+    var swipeVisible by remember { mutableStateOf(false) }
     var overlaySize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(activeTap?.eventId) {
         if (activeTap == null) {
-            visible = false
+            tapVisible = false
         } else {
-            visible = true
+            tapVisible = true
             delay(AppConfig.POINTER_DISPLAY_DURATION_MS)
-            visible = false
+            tapVisible = false
             delay(220L)
-            onExpired(activeTap.eventId)
+            onTapExpired(activeTap.eventId)
+        }
+    }
+
+    LaunchedEffect(activeSwipe?.eventId) {
+        if (activeSwipe == null) {
+            swipeVisible = false
+        } else {
+            swipeVisible = true
+            delay(AppConfig.POINTER_DISPLAY_DURATION_MS)
+            swipeVisible = false
+            delay(220L)
+            onSwipeExpired(activeSwipe.eventId)
         }
     }
 
@@ -365,7 +418,7 @@ private fun TapPointerOverlayLayer(
             val pixelY = tap.normY * overlaySize.height.toFloat()
 
             AnimatedVisibility(
-                visible = visible,
+                visible = tapVisible,
                 enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.65f, animationSpec = tween(180)),
                 exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.85f, animationSpec = tween(220)),
                 modifier = Modifier.offset {
@@ -396,6 +449,129 @@ private fun TapPointerOverlayLayer(
                     } else {
                         PureComposeTapRipplePointer()
                     }
+                }
+            }
+        }
+
+        val swipe = activeSwipe
+        if (swipe != null && overlaySize.width > 0 && overlaySize.height > 0) {
+            val swipeWidth = 176.dp
+            val swipeHeight = 200.dp
+            val density = LocalDensity.current
+            val halfW = with(density) { (swipeWidth / 2).toPx() }
+            val halfH = with(density) { (swipeHeight / 2).toPx() }
+            val pixelX = (swipe.normX * overlaySize.width.toFloat())
+                .coerceIn(halfW, (overlaySize.width.toFloat() - halfW).coerceAtLeast(halfW))
+            val pixelY = (swipe.normY * overlaySize.height.toFloat())
+                .coerceIn(halfH, (overlaySize.height.toFloat() - halfH).coerceAtLeast(halfH))
+
+            AnimatedVisibility(
+                visible = swipeVisible,
+                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)),
+                exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.9f, animationSpec = tween(220)),
+                modifier = Modifier.offset {
+                    IntOffset(
+                        x = (pixelX - halfW).roundToInt(),
+                        y = (pixelY - halfH).roundToInt()
+                    )
+                }
+            ) {
+                SwipeGuideOverlayCard(
+                    direction = swipe.direction,
+                    modifier = Modifier.size(width = swipeWidth, height = swipeHeight)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeGuideOverlayCard(
+    direction: SwipeDirection,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "swipe_guide")
+    val progress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "swipe_glide"
+    )
+
+    val travelDp = 42f
+    val glideOffsetDp = if (direction == SwipeDirection.UP) {
+        travelDp * (0.5f - progress)
+    } else {
+        travelDp * (progress - 0.5f)
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0xEC1C1B1F),
+            border = BorderStroke(2.5.dp, WarmTerracotta),
+            shadowElevation = 10.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 58.dp, height = 96.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(WarmTerracotta.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.offset(y = glideOffsetDp.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (direction == SwipeDirection.UP) {
+                                Icons.Filled.ArrowUpward
+                            } else {
+                                Icons.Filled.ArrowDownward
+                            },
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.TouchApp,
+                            contentDescription = null,
+                            tint = WarmTerracotta,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = WarmTerracotta,
+                    border = BorderStroke(1.5.dp, Color.White)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (direction == SwipeDirection.UP) {
+                                R.string.overlay_swipe_up
+                            } else {
+                                R.string.overlay_swipe_down
+                            }
+                        ),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
                 }
             }
         }

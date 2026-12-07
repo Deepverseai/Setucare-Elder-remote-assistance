@@ -22,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -109,13 +112,16 @@ import com.example.ui.theme.WarmTerracotta
 import com.example.viewmodel.HelperSessionPhase
 import com.example.viewmodel.HelperUiState
 import com.example.viewmodel.HelperViewModel
+import com.example.viewmodel.LocalSwipeFeedback
 import com.example.viewmodel.LocalTapFeedback
+import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
 import io.getstream.webrtc.android.ui.VideoTextureViewRenderer
 import kotlinx.coroutines.delay
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.VideoTrack
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -185,6 +191,10 @@ fun HelperScreen(
                 viewModel.sendTapGesture(normX, normY, localX, localY)
             },
             onTapFeedbackDone = viewModel::clearLocalTapFeedback,
+            onSwipeVideo = { direction, normX, normY, localX, localY ->
+                viewModel.sendSwipeGesture(direction, normX, normY, localX, localY)
+            },
+            onSwipeFeedbackDone = viewModel::clearLocalSwipeFeedback,
             onToggleMic = viewModel::toggleMic,
             onToggleSpeaker = viewModel::toggleSpeaker,
             onEndSession = handleExit
@@ -648,6 +658,8 @@ private fun HelperLiveGuidanceScreen(
     eglBaseContext: EglBase.Context?,
     onTapVideo: (normX: Float, normY: Float, localX: Float, localY: Float) -> Unit,
     onTapFeedbackDone: (Long) -> Unit,
+    onSwipeVideo: (SwipeDirection, Float, Float, Float?, Float?) -> Unit,
+    onSwipeFeedbackDone: (Long) -> Unit,
     onToggleMic: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onEndSession: () -> Unit
@@ -669,11 +681,11 @@ private fun HelperLiveGuidanceScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.TouchApp,
@@ -681,17 +693,71 @@ private fun HelperLiveGuidanceScreen(
                     tint = WarmTerracotta,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.helper_tap_hint),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
+
+                Button(
+                    onClick = { onSwipeVideo(SwipeDirection.UP, 0.5f, 0.55f, null, null) },
+                    enabled = !uiState.isPrivacyPaused,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2B312D),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("helper_swipe_up_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowUpward,
+                        contentDescription = stringResource(R.string.helper_swipe_up_btn),
+                        tint = WarmTerracotta,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = stringResource(R.string.helper_swipe_up_btn),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+
+                Button(
+                    onClick = { onSwipeVideo(SwipeDirection.DOWN, 0.5f, 0.45f, null, null) },
+                    enabled = !uiState.isPrivacyPaused,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2B312D),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("helper_swipe_down_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDownward,
+                        contentDescription = stringResource(R.string.helper_swipe_down_btn),
+                        tint = WarmTerracotta,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = stringResource(R.string.helper_swipe_down_btn),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
-        // Video Canvas + Normalized Aspect-Ratio Tap Capture (strictly between top header & bottom bar)
+        // Video Canvas + Normalized Aspect-Ratio Tap & Swipe Capture (strictly between top header & bottom bar)
         HelperLiveVideoCanvas(
             uiState = uiState,
             eglBaseContext = eglBaseContext,
@@ -705,6 +771,8 @@ private fun HelperLiveGuidanceScreen(
             },
             onTapVideo = onTapVideo,
             onTapFeedbackDone = onTapFeedbackDone,
+            onSwipeVideo = onSwipeVideo,
+            onSwipeFeedbackDone = onSwipeFeedbackDone,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -824,6 +892,8 @@ private fun HelperLiveVideoCanvas(
     onFrameResolutionChanged: (width: Int, height: Int) -> Unit,
     onTapVideo: (normX: Float, normY: Float, localX: Float, localY: Float) -> Unit,
     onTapFeedbackDone: (Long) -> Unit,
+    onSwipeVideo: (SwipeDirection, Float, Float, Float?, Float?) -> Unit,
+    onSwipeFeedbackDone: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -840,6 +910,30 @@ private fun HelperLiveVideoCanvas(
                     )
                     onTapVideo(normX, normY, offset.x, offset.y)
                 }
+            }
+            .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
+                var dragStart = Offset.Zero
+                var totalDragY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { start ->
+                        dragStart = start
+                        totalDragY = 0f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        totalDragY += dragAmount
+                    },
+                    onDragEnd = {
+                        if (uiState.isPrivacyPaused || abs(totalDragY) < 48f) return@detectVerticalDragGestures
+                        val direction = if (totalDragY < 0f) SwipeDirection.UP else SwipeDirection.DOWN
+                        val (normX, normY) = computeNormalizedVideoTap(
+                            tapOffset = dragStart,
+                            containerSize = containerSize,
+                            videoWidth = frameWidth,
+                            videoHeight = frameHeight
+                        )
+                        onSwipeVideo(direction, normX, normY, dragStart.x, dragStart.y)
+                    }
+                )
             }
             .testTag("helper_video_touch_surface"),
         contentAlignment = Alignment.Center
@@ -889,10 +983,16 @@ private fun HelperLiveVideoCanvas(
             }
         }
 
-        // Local tap confirmation ripple on Helper's screen
+        // Local tap & swipe confirmation indicators on Helper's screen
         LocalTapConfirmationRipple(
             tapFeedback = uiState.localTapFeedback,
             onFinished = onTapFeedbackDone
+        )
+
+        LocalSwipeConfirmationIndicator(
+            swipeFeedback = uiState.localSwipeFeedback,
+            containerSize = containerSize,
+            onFinished = onSwipeFeedbackDone
         )
 
         // Privacy Paused Overlay Banner
@@ -1073,6 +1173,88 @@ private fun LocalTapConfirmationRipple(
                     radius = 9.dp.toPx(),
                     center = center
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalSwipeConfirmationIndicator(
+    swipeFeedback: LocalSwipeFeedback?,
+    containerSize: IntSize,
+    onFinished: (Long) -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(swipeFeedback?.eventId) {
+        if (swipeFeedback == null) {
+            visible = false
+        } else {
+            visible = true
+            delay(950L)
+            visible = false
+            delay(180L)
+            onFinished(swipeFeedback.eventId)
+        }
+    }
+
+    val swipe = swipeFeedback ?: return
+    val widthDp = 128.dp
+    val heightDp = 96.dp
+    val density = LocalDensity.current
+    val halfW = with(density) { (widthDp / 2).toPx() }
+    val halfH = with(density) { (heightDp / 2).toPx() }
+    val posX = swipe.offsetX ?: (containerSize.width / 2f)
+    val posY = swipe.offsetY ?: (containerSize.height / 2f)
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(180)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xDC1C1B1F),
+                border = BorderStroke(2.dp, WarmTerracotta),
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = (posX - halfW).roundToInt().coerceAtLeast(0),
+                            y = (posY - halfH).roundToInt().coerceAtLeast(0)
+                        )
+                    }
+                    .size(width = widthDp, height = heightDp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (swipe.direction == SwipeDirection.UP) {
+                            Icons.Filled.ArrowUpward
+                        } else {
+                            Icons.Filled.ArrowDownward
+                        },
+                        contentDescription = null,
+                        tint = WarmTerracotta,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            if (swipe.direction == SwipeDirection.UP) {
+                                R.string.overlay_swipe_up
+                            } else {
+                                R.string.overlay_swipe_down
+                            }
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
         }
     }

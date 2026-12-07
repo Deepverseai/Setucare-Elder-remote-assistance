@@ -59,7 +59,9 @@
     <string name="helper_code_copied">Code copied</string>
     <string name="helper_share_whatsapp">Share on WhatsApp</string>
     <string name="helper_share_message">Open %1$s on your phone, tap I Need Help, and enter this 6-digit code: %2$s</string>
-    <string name="helper_tap_hint">Tap anywhere on screen to show where to press</string>
+    <string name="helper_tap_hint">Tap to point • Swipe</string>
+    <string name="helper_swipe_up_btn">Up</string>
+    <string name="helper_swipe_down_btn">Down</string>
     <string name="helper_connecting_video">Connecting to your parent’s screen…</string>
     <string name="helper_privacy_paused_title">Screen Paused for Privacy</string>
     <string name="helper_privacy_paused_body">Parent paused screen for privacy (UPI / Banking). Voice call is still active.</string>
@@ -75,6 +77,8 @@
     <string name="overlay_pill_resume">Resume</string>
     <string name="overlay_pill_end">End</string>
     <string name="overlay_tap_here">Tap here</string>
+    <string name="overlay_swipe_up">Swipe up</string>
+    <string name="overlay_swipe_down">Swipe down</string>
     <string name="notification_channel_name">Live Help Session</string>
     <string name="notification_channel_desc">Shows when your screen and voice are being shared with family.</string>
     <string name="notification_title">SetuCare Help Active</string>

@@ -4,10 +4,16 @@ import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
+import com.example.service.ParentSessionCoordinator
+import com.example.service.ParentSessionPhase
 import com.example.ui.computeNormalizedVideoTap
+import com.example.webrtc.DataChannelControlEvent
+import com.example.webrtc.GestureProtocol
+import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,5 +58,41 @@ class ExampleRobolectricTest {
         )
         assertEquals(0f, leftEdgeX, 0.001f)
         assertEquals(0f, topEdgeY, 0.001f)
+    }
+
+    @Test
+    fun `gesture protocol encodes and decodes tap swipe and privacy events`() {
+        val tapJson = GestureProtocol.encodeTap(0.42f, 0.88f)
+        val tapEvent = GestureProtocol.decode(tapJson) as DataChannelControlEvent.Tap
+        assertEquals(0.42f, tapEvent.x, 0.001f)
+        assertEquals(0.88f, tapEvent.y, 0.001f)
+
+        val swipeUpJson = GestureProtocol.encodeSwipe(SwipeDirection.UP, 0.5f, 0.6f)
+        val swipeUpEvent = GestureProtocol.decode(swipeUpJson) as DataChannelControlEvent.Swipe
+        assertEquals(SwipeDirection.UP, swipeUpEvent.direction)
+        assertEquals(0.5f, swipeUpEvent.x, 0.001f)
+        assertEquals(0.6f, swipeUpEvent.y, 0.001f)
+
+        val swipeDownJson = GestureProtocol.encodeSwipe(SwipeDirection.DOWN)
+        val swipeDownEvent = GestureProtocol.decode(swipeDownJson) as DataChannelControlEvent.Swipe
+        assertEquals(SwipeDirection.DOWN, swipeDownEvent.direction)
+
+        val privacyJson = GestureProtocol.encodePrivacy(true)
+        val privacyEvent = GestureProtocol.decode(privacyJson) as DataChannelControlEvent.Privacy
+        assertTrue(privacyEvent.paused)
+
+        assertNull(GestureProtocol.decode("{bad-json"))
+        assertNull(GestureProtocol.decode("""{"type":"TAP","x":2.0,"y":0.5}"""))
+        assertNull(GestureProtocol.decode("""{"type":"SWIPE","direction":"LEFT"}"""))
+    }
+
+    @Test
+    fun `parent session coordinator rejects incomplete room code`() {
+        ParentSessionCoordinator.endSession()
+        ParentSessionCoordinator.beginJoinRoom("123")
+        val snapshot = ParentSessionCoordinator.snapshot.value
+        assertEquals(ParentSessionPhase.ERROR, snapshot.phase)
+        assertTrue(snapshot.errorMessage?.contains("6 digits") == true)
+        ParentSessionCoordinator.endSession()
     }
 }
