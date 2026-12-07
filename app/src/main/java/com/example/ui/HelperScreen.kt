@@ -662,147 +662,23 @@ private fun HelperLiveGuidanceScreen(
             .background(Color(0xFF0E1110))
     ) {
         // Video Canvas + Normalized Aspect-Ratio Tap Capture (strictly above bottom bar)
-        Box(
+        HelperLiveVideoCanvas(
+            uiState = uiState,
+            eglBaseContext = eglBaseContext,
+            containerSize = containerSize,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            onContainerSizeChanged = { containerSize = it },
+            onFrameResolutionChanged = { w, h ->
+                frameWidth = w
+                frameHeight = h
+            },
+            onTapVideo = onTapVideo,
+            onTapFeedbackDone = onTapFeedbackDone,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .onSizeChanged { containerSize = it }
-                .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
-                    detectTapGestures { offset ->
-                        if (uiState.isPrivacyPaused) return@detectTapGestures
-                        val (normX, normY) = computeNormalizedVideoTap(
-                            tapOffset = offset,
-                            containerSize = containerSize,
-                            videoWidth = frameWidth,
-                            videoHeight = frameHeight
-                        )
-                        onTapVideo(normX, normY, offset.x, offset.y)
-                    }
-                }
-                .testTag("helper_video_touch_surface"),
-            contentAlignment = Alignment.Center
-        ) {
-            if (uiState.remoteVideoTrack != null && eglBaseContext != null) {
-                RemoteScreenVideoView(
-                    videoTrack = uiState.remoteVideoTrack,
-                    eglBaseContext = eglBaseContext,
-                    onFrameResolutionChanged = { w, h ->
-                        frameWidth = w
-                        frameHeight = h
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(32.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = WarmTerracotta,
-                        strokeWidth = 4.dp,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.helper_connecting_video),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            // Local tap confirmation ripple on Helper's screen
-            LocalTapConfirmationRipple(
-                tapFeedback = uiState.localTapFeedback,
-                onFinished = onTapFeedbackDone
-            )
-
-            // Privacy Paused Overlay Banner
-            AnimatedVisibility(
-                visible = uiState.isPrivacyPaused,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(200))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xEB141715))
-                        .padding(28.dp)
-                        .testTag("helper_privacy_paused_overlay"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color(0xFF232925),
-                        border = BorderStroke(1.5.dp, WarmTerracotta),
-                        modifier = Modifier.widthIn(max = 420.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(WarmTerracotta.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Shield,
-                                    contentDescription = null,
-                                    tint = WarmTerracotta,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.helper_privacy_paused_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = stringResource(R.string.helper_privacy_paused_body),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = Color(0xFFDDE3DE),
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Top Floating Guidance Hint Pill
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color(0xCC1C1B1F),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.TouchApp,
-                        contentDescription = null,
-                        tint = WarmTerracotta,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.helper_tap_hint),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
-                    )
-                }
-            }
-        }
+        )
 
         // Bottom Control Bar (Mic, Speakerphone, End Session) below the video area
         Surface(
@@ -902,6 +778,157 @@ private fun HelperLiveGuidanceScreen(
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelperLiveVideoCanvas(
+    uiState: HelperUiState,
+    eglBaseContext: EglBase.Context?,
+    containerSize: IntSize,
+    frameWidth: Int,
+    frameHeight: Int,
+    onContainerSizeChanged: (IntSize) -> Unit,
+    onFrameResolutionChanged: (width: Int, height: Int) -> Unit,
+    onTapVideo: (normX: Float, normY: Float, localX: Float, localY: Float) -> Unit,
+    onTapFeedbackDone: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .onSizeChanged(onContainerSizeChanged)
+            .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
+                detectTapGestures { offset ->
+                    if (uiState.isPrivacyPaused) return@detectTapGestures
+                    val (normX, normY) = computeNormalizedVideoTap(
+                        tapOffset = offset,
+                        containerSize = containerSize,
+                        videoWidth = frameWidth,
+                        videoHeight = frameHeight
+                    )
+                    onTapVideo(normX, normY, offset.x, offset.y)
+                }
+            }
+            .testTag("helper_video_touch_surface"),
+        contentAlignment = Alignment.Center
+    ) {
+        if (uiState.remoteVideoTrack != null && eglBaseContext != null) {
+            RemoteScreenVideoView(
+                videoTrack = uiState.remoteVideoTrack,
+                eglBaseContext = eglBaseContext,
+                onFrameResolutionChanged = onFrameResolutionChanged,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(32.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = WarmTerracotta,
+                    strokeWidth = 4.dp,
+                    modifier = Modifier.size(48.dp)
+                )
+                Text(
+                    text = stringResource(R.string.helper_connecting_video),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        // Local tap confirmation ripple on Helper's screen
+        LocalTapConfirmationRipple(
+            tapFeedback = uiState.localTapFeedback,
+            onFinished = onTapFeedbackDone
+        )
+
+        // Privacy Paused Overlay Banner
+        AnimatedVisibility(
+            visible = uiState.isPrivacyPaused,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEB141715))
+                    .padding(28.dp)
+                    .testTag("helper_privacy_paused_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0xFF232925),
+                    border = BorderStroke(1.5.dp, WarmTerracotta),
+                    modifier = Modifier.widthIn(max = 420.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(WarmTerracotta.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                tint = WarmTerracotta,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.helper_privacy_paused_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stringResource(R.string.helper_privacy_paused_body),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFFDDE3DE),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top Floating Guidance Hint Pill
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC1C1B1F),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.TouchApp,
+                    contentDescription = null,
+                    tint = WarmTerracotta,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.helper_tap_hint),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White
+                )
             }
         }
     }
