@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,14 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,16 +44,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.setucare.app.config.AppConfig
 
 @Composable
 fun HomeScreen(
     onSelectParentMode: () -> Unit,
-    onSelectHelperMode: () -> Unit
+    onSelectHelperMode: () -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isSignalingConfigured = AppConfig.isSignalingConfigured
@@ -87,38 +95,84 @@ fun HomeScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                // Brand Header
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                // Brand Header (pure-white logo card + wordmark + ? guide replay + single-line tagline)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(top = 8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colorScheme.primary),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Handshake,
-                            contentDescription = null,
-                            tint = colorScheme.onPrimary,
-                            modifier = Modifier.size(30.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .testTag("home_brand_logo")
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_brand_logo),
+                                    contentDescription = stringResource(R.string.brand_logo_content_description),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(7.dp)
+                                )
+                            }
+                            Text(
+                                text = AppConfig.APP_DISPLAY_NAME,
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = colorScheme.onBackground,
+                                maxLines = 1
+                            )
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.surface,
+                            border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                        ) {
+                            IconButton(
+                                onClick = onOpenGuide,
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .testTag("home_guide_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                                    contentDescription = stringResource(R.string.home_guide_content_description),
+                                    tint = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
                     }
-                    Column {
-                        Text(
-                            text = AppConfig.APP_DISPLAY_NAME,
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = colorScheme.onBackground
-                        )
-                        Text(
-                            text = stringResource(R.string.app_tagline),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
+
+                    Text(
+                        text = stringResource(R.string.app_tagline),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            letterSpacing = 0.sp
+                        ),
+                        color = colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_tagline_text")
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))

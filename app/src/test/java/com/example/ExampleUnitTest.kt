@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.example.overlay.mapNormalizedDisplayPointToOverlayLocal
 import com.example.ui.computeFittedVideoBounds
 import com.example.ui.computeNormalizedVideoTap
 import com.setucare.app.config.AppConfig
@@ -73,5 +74,66 @@ class ExampleUnitTest {
         assertEquals(855f, bounds.width, 0.5f)
         assertEquals(112.5f, bounds.left, 0.5f)
         assertEquals(0f, bounds.top, 0.5f)
+    }
+
+    @Test
+    fun `mapNormalizedDisplayPointToOverlayLocal maps full-screen zero-origin coordinates accurately`() {
+        val point = mapNormalizedDisplayPointToOverlayLocal(
+            normX = 0.5f,
+            normY = 0.75f,
+            realDisplayWidth = 1080,
+            realDisplayHeight = 2400,
+            windowOriginX = 0,
+            windowOriginY = 0,
+            overlayWidth = 1080,
+            overlayHeight = 2400
+        )
+        assertEquals(540f, point.x, 0.001f)
+        assertEquals(1800f, point.y, 0.001f)
+    }
+
+    @Test
+    fun `mapNormalizedDisplayPointToOverlayLocal compensates for status bar inset origin shift`() {
+        val point = mapNormalizedDisplayPointToOverlayLocal(
+            normX = 0.5f,
+            normY = 0.5f,
+            realDisplayWidth = 1080,
+            realDisplayHeight = 2400,
+            windowOriginX = 0,
+            windowOriginY = 96,
+            overlayWidth = 1080,
+            overlayHeight = 2304
+        )
+        assertEquals(540f, point.x, 0.001f)
+        assertEquals(1104f, point.y, 0.001f)
+    }
+
+    @Test
+    fun `mapNormalizedDisplayPointToOverlayLocal handles invalid bounds and out-of-range inputs`() {
+        val invalid = mapNormalizedDisplayPointToOverlayLocal(
+            normX = 0.5f,
+            normY = 0.5f,
+            realDisplayWidth = 0,
+            realDisplayHeight = 0,
+            windowOriginX = 0,
+            windowOriginY = 0,
+            overlayWidth = 0,
+            overlayHeight = 0
+        )
+        assertEquals(0f, invalid.x, 0.001f)
+        assertEquals(0f, invalid.y, 0.001f)
+
+        val clamped = mapNormalizedDisplayPointToOverlayLocal(
+            normX = 1.4f,
+            normY = 0.01f,
+            realDisplayWidth = 1080,
+            realDisplayHeight = 2400,
+            windowOriginX = 0,
+            windowOriginY = 96,
+            overlayWidth = 1080,
+            overlayHeight = 2200
+        )
+        assertEquals(1080f, clamped.x, 0.001f)
+        assertEquals(0f, clamped.y, 0.001f)
     }
 }

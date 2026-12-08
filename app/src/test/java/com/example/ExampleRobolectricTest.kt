@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
+import com.example.prefs.OnboardingPreferences
 import com.example.service.ParentSessionCoordinator
 import com.example.service.ParentSessionPhase
 import com.example.ui.computeNormalizedVideoTap
@@ -104,5 +105,25 @@ class ExampleRobolectricTest {
         assertEquals(ParentSessionPhase.ERROR, snapshot.phase)
         assertTrue(snapshot.errorMessage?.contains("6 digits") == true)
         ParentSessionCoordinator.endSession()
+    }
+
+    @Test
+    fun `app tagline matches single line brand copy`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("Helping Loved Ones, From Anywhere.", context.getString(R.string.app_tagline))
+    }
+
+    @Test
+    fun `onboarding preferences default false and persist completion across instances`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = OnboardingPreferences(context)
+        prefs.resetOnboarding()
+        assertFalse(prefs.isOnboardingCompleted())
+
+        prefs.markOnboardingCompleted()
+        assertTrue(OnboardingPreferences(context).isOnboardingCompleted())
+
+        OnboardingPreferences(context).resetOnboarding()
+        assertFalse(OnboardingPreferences(context).isOnboardingCompleted())
     }
 }

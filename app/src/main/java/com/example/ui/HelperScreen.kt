@@ -1092,7 +1092,9 @@ private fun RemoteScreenVideoView(
                         ) {
                             val effectiveW = if (rotation == 90 || rotation == 270) videoHeight else videoWidth
                             val effectiveH = if (rotation == 90 || rotation == 270) videoWidth else videoHeight
-                            onFrameResolutionChanged(effectiveW, effectiveH)
+                            post {
+                                onFrameResolutionChanged(effectiveW, effectiveH)
+                            }
                         }
                     }
                 )

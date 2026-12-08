@@ -64,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,9 +80,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -231,6 +234,7 @@ class GestureOverlayController(
                         activeTap = activeTap,
                         activeSwipe = activeSwipe,
                         lottieResId = pointerLottieResId,
+                        resolveRealScreenSize = ::getRealScreenSizePx,
                         onTapExpired = { expiredId ->
                             if (activeTapFlow.value?.eventId == expiredId) {
                                 activeTapFlow.value = null
@@ -246,9 +250,10 @@ class GestureOverlayController(
             }
         }
 
+        val (realW, realH) = getRealScreenSizePx()
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            realW.coerceAtLeast(1),
+            realH.coerceAtLeast(1),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -257,7 +262,14 @@ class GestureOverlayController(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            x = 0
+            y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                setFitInsetsTypes(0)
+                setFitInsetsIgnoringVisibility(true)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -379,17 +391,55 @@ class GestureOverlayController(
     }
 }
 
+internal data class OverlayLocalPoint(
+    val x: Float,
+    val y: Float
+)
+
+/**
+ * Maps normalized physical display coordinates (`0f..1f`, matching MediaProjection capture space)
+ * into coordinates local to the overlay window whose top-left screen origin is
+ * `([windowOriginX], [windowOriginY])`.
+ */
+internal fun mapNormalizedDisplayPointToOverlayLocal(
+    normX: Float,
+    normY: Float,
+    realDisplayWidth: Int,
+    realDisplayHeight: Int,
+    windowOriginX: Int,
+    windowOriginY: Int,
+    overlayWidth: Int,
+    overlayHeight: Int
+): OverlayLocalPoint {
+    if (realDisplayWidth <= 0 || realDisplayHeight <= 0) {
+        return OverlayLocalPoint(0f, 0f)
+    }
+    val maxX = (if (overlayWidth > 0) overlayWidth else realDisplayWidth).toFloat()
+    val maxY = (if (overlayHeight > 0) overlayHeight else realDisplayHeight).toFloat()
+    val physicalX = normX.coerceIn(0f, 1f) * realDisplayWidth.toFloat()
+    val physicalY = normY.coerceIn(0f, 1f) * realDisplayHeight.toFloat()
+    return OverlayLocalPoint(
+        x = (physicalX - windowOriginX.toFloat()).coerceIn(0f, maxX),
+        y = (physicalY - windowOriginY.toFloat()).coerceIn(0f, maxY)
+    )
+}
+
 @Composable
 private fun TapPointerOverlayLayer(
     activeTap: ActiveTapPointer?,
     activeSwipe: ActiveSwipePointer?,
     @RawRes lottieResId: Int?,
+    resolveRealScreenSize: () -> Pair<Int, Int>,
     onTapExpired: (Long) -> Unit,
     onSwipeExpired: (Long) -> Unit
 ) {
     var tapVisible by remember { mutableStateOf(false) }
     var swipeVisible by remember { mutableStateOf(false) }
     var overlaySize by remember { mutableStateOf(IntSize.Zero) }
+    val hostView = LocalView.current
+    val screenLocation = remember { IntArray(2) }
+    var windowOriginX by remember { mutableIntStateOf(0) }
+    var windowOriginY by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(activeTap?.eventId) {
         if (activeTap == null) {
@@ -419,12 +469,28 @@ private fun TapPointerOverlayLayer(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { overlaySize = it }
+            .onGloballyPositioned {
+                hostView.getLocationOnScreen(screenLocation)
+                windowOriginX = screenLocation[0]
+                windowOriginY = screenLocation[1]
+            }
     ) {
+        val (realW, realH) = remember(overlaySize) { resolveRealScreenSize() }
         val tap = activeTap
         if (tap != null && overlaySize.width > 0 && overlaySize.height > 0) {
             val density = LocalDensity.current
-            val pixelX = tap.normX * overlaySize.width.toFloat()
-            val pixelY = tap.normY * overlaySize.height.toFloat()
+            val mapped = mapNormalizedDisplayPointToOverlayLocal(
+                normX = tap.normX,
+                normY = tap.normY,
+                realDisplayWidth = realW,
+                realDisplayHeight = realH,
+                windowOriginX = windowOriginX,
+                windowOriginY = windowOriginY,
+                overlayWidth = overlaySize.width,
+                overlayHeight = overlaySize.height
+            )
+            val pixelX = mapped.x
+            val pixelY = mapped.y
 
             if (lottieResId != null) {
                 val lottieSize = 96.dp
@@ -486,9 +552,19 @@ private fun TapPointerOverlayLayer(
             val density = LocalDensity.current
             val halfW = with(density) { (swipeWidth / 2).toPx() }
             val halfH = with(density) { (swipeHeight / 2).toPx() }
-            val pixelX = (swipe.normX * overlaySize.width.toFloat())
+            val mappedSwipe = mapNormalizedDisplayPointToOverlayLocal(
+                normX = swipe.normX,
+                normY = swipe.normY,
+                realDisplayWidth = realW,
+                realDisplayHeight = realH,
+                windowOriginX = windowOriginX,
+                windowOriginY = windowOriginY,
+                overlayWidth = overlaySize.width,
+                overlayHeight = overlaySize.height
+            )
+            val pixelX = mappedSwipe.x
                 .coerceIn(halfW, (overlaySize.width.toFloat() - halfW).coerceAtLeast(halfW))
-            val pixelY = (swipe.normY * overlaySize.height.toFloat())
+            val pixelY = mappedSwipe.y
                 .coerceIn(halfH, (overlaySize.height.toFloat() - halfH).coerceAtLeast(halfH))
 
             AnimatedVisibility(

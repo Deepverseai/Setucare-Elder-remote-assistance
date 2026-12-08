@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">SetuCare</string>
-    <string name="app_tagline">Simple screen &amp; voice help for family</string>
+    <string name="app_tagline">Helping Loved Ones, From Anywhere.</string>
+    <string name="brand_logo_content_description">SetuCare logo</string>
+    <string name="home_guide_content_description">How SetuCare works</string>
 
     <!-- Role selection -->
     <string name="home_parent_title">I Need Help</string>
@@ -91,4 +93,17 @@
     <string name="notification_action_stop">Stop Help</string>
     <string name="notification_action_pause">Pause</string>
     <string name="notification_action_resume">Resume</string>
+
+    <!-- Onboarding Intro Guiding Cards -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get Started</string>
+    <string name="onboarding_done">Got It</string>
+    <string name="onboarding_step_label">Step %1$d of %2$d</string>
+    <string name="onboarding_card1_title">Connect in One Tap</string>
+    <string name="onboarding_card1_body">Tap I Need Help on your parent’s phone and Help Someone on yours — connect securely using a simple 6-digit code.</string>
+    <string name="onboarding_card2_title">Point, Swipe &amp; Talk Live</string>
+    <string name="onboarding_card2_body">Tap anywhere on screen to show a clean live cursor, swipe Up, Down, Left or Right, and speak together hands-free.</string>
+    <string name="onboarding_card3_title">Private When It Matters</string>
+    <string name="onboarding_card3_body">Tap the subtle edge tab to Pause Screen anytime for UPI, passwords, or banking — screen hides instantly while voice stays on.</string>
 </resources>
