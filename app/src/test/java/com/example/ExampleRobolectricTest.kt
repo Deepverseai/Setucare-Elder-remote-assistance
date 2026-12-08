@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.prefs.OnboardingPreferences
 import com.example.service.ParentSessionCoordinator
@@ -14,6 +15,7 @@ import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -125,5 +127,26 @@ class ExampleRobolectricTest {
 
         OnboardingPreferences(context).resetOnboarding()
         assertFalse(OnboardingPreferences(context).isOnboardingCompleted())
+    }
+
+    @Test
+    fun `brand and launcher icons preserve square aspect bounds without distortion`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val drawableIds = listOf(
+            R.drawable.ic_brand_logo,
+            R.drawable.ic_splash_logo,
+            R.drawable.ic_launcher_foreground,
+            R.drawable.ic_launcher_monochrome
+        )
+        for (resId in drawableIds) {
+            val drawable = ContextCompat.getDrawable(context, resId)
+            assertNotNull("Expected drawable resource $resId to load", drawable)
+            assertTrue("Expected positive width for $resId", drawable!!.intrinsicWidth > 0)
+            assertEquals(
+                "Expected 1:1 square aspect ratio for $resId",
+                drawable.intrinsicWidth,
+                drawable.intrinsicHeight
+            )
+        }
     }
 }
