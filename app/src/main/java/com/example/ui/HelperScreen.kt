@@ -9,7 +9,9 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,11 +20,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,20 +48,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,6 +70,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -122,6 +127,7 @@ import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.VideoTrack
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
@@ -668,96 +674,12 @@ private fun HelperLiveGuidanceScreen(
     var frameWidth by remember { mutableIntStateOf(0) }
     var frameHeight by remember { mutableIntStateOf(0) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0E1110))
     ) {
-        // Slim Top Guidance Header Bar above the video area (never overlaps mirrored screen)
-        Surface(
-            color = Color(0xFF151816),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.TouchApp,
-                    contentDescription = null,
-                    tint = WarmTerracotta,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = stringResource(R.string.helper_tap_hint),
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-
-                Button(
-                    onClick = { onSwipeVideo(SwipeDirection.UP, 0.5f, 0.55f, null, null) },
-                    enabled = !uiState.isPrivacyPaused,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2B312D),
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("helper_swipe_up_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowUpward,
-                        contentDescription = stringResource(R.string.helper_swipe_up_btn),
-                        tint = WarmTerracotta,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = stringResource(R.string.helper_swipe_up_btn),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1
-                    )
-                }
-
-                Button(
-                    onClick = { onSwipeVideo(SwipeDirection.DOWN, 0.5f, 0.45f, null, null) },
-                    enabled = !uiState.isPrivacyPaused,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2B312D),
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("helper_swipe_down_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDownward,
-                        contentDescription = stringResource(R.string.helper_swipe_down_btn),
-                        tint = WarmTerracotta,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = stringResource(R.string.helper_swipe_down_btn),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        // Video Canvas + Normalized Aspect-Ratio Tap & Swipe Capture (strictly between top header & bottom bar)
+        // Full-screen aspect-fitted video canvas with zero permanent chrome overlapping the frame
         HelperLiveVideoCanvas(
             uiState = uiState,
             eglBaseContext = eglBaseContext,
@@ -774,107 +696,177 @@ private fun HelperLiveGuidanceScreen(
             onSwipeVideo = onSwipeVideo,
             onSwipeFeedbackDone = onSwipeFeedbackDone,
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         )
 
-        // Bottom Control Bar (Mic, Speakerphone, End Session) below the video area
-        Surface(
-            color = Color(0xEB151816),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
+        HelperCollapsibleEdgeControlBar(
+            isMicMuted = uiState.isMicMuted,
+            isSpeakerOn = uiState.isSpeakerOn,
+            onToggleMic = onToggleMic,
+            onToggleSpeaker = onToggleSpeaker,
+            onEndSession = onEndSession,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp)
+        )
+    }
+}
+
+@Composable
+private fun HelperCollapsibleEdgeControlBar(
+    isMicMuted: Boolean,
+    isSpeakerOn: Boolean,
+    onToggleMic: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onEndSession: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isExpanded, isMicMuted, isSpeakerOn) {
+        if (isExpanded) {
+            delay(4000L)
+            isExpanded = false
+        }
+    }
+
+    AnimatedContent(
+        targetState = isExpanded,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "helper_edge_control_bar",
+        modifier = modifier
+    ) { expanded ->
+        if (!expanded) {
+            Surface(
+                onClick = { isExpanded = true },
+                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
+                color = Color(0xD9141615),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                shadowElevation = 6.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .width(26.dp)
+                    .height(64.dp)
+                    .testTag("helper_edge_handle")
             ) {
-                Button(
-                    onClick = onToggleMic,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (uiState.isMicMuted) WarmTerracotta else Color(0xFF2B312D),
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                        .testTag("helper_mic_button")
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(
-                        imageVector = if (uiState.isMicMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (isMicMuted) WarmTerracotta else Color(0xFF4CAF50))
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            if (uiState.isMicMuted) R.string.parent_mic_unmute else R.string.parent_mic_mute
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.overlay_pill_expand),
+                        tint = Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-
-                Button(
-                    onClick = onToggleSpeaker,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (uiState.isSpeakerOn) Color(0xFF2E6F40) else Color(0xFF2B312D),
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                        .testTag("helper_speaker_button")
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
+                color = Color(0xEB151816),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                shadowElevation = 10.dp,
+                modifier = Modifier.testTag("helper_edge_controls")
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (uiState.isSpeakerOn) {
-                            Icons.AutoMirrored.Filled.VolumeUp
-                        } else {
-                            Icons.AutoMirrored.Filled.VolumeOff
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            if (uiState.isSpeakerOn) R.string.parent_speaker_on else R.string.parent_speaker_off
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
-                    )
-                }
+                    Surface(
+                        onClick = onToggleMic,
+                        shape = CircleShape,
+                        color = if (isMicMuted) WarmTerracotta else Color.White.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("helper_mic_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isMicMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                                contentDescription = stringResource(
+                                    if (isMicMuted) R.string.parent_mic_unmute else R.string.parent_mic_mute
+                                ),
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
 
-                Button(
-                    onClick = onEndSession,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HighContrastCrimson,
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .height(56.dp)
-                        .testTag("helper_end_session_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.CallEnd,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.helper_end_session),
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    Surface(
+                        onClick = onToggleSpeaker,
+                        shape = CircleShape,
+                        color = if (isSpeakerOn) Color(0xFF2E6F40) else Color.White.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("helper_speaker_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isSpeakerOn) {
+                                    Icons.AutoMirrored.Filled.VolumeUp
+                                } else {
+                                    Icons.AutoMirrored.Filled.VolumeOff
+                                },
+                                contentDescription = stringResource(
+                                    if (isSpeakerOn) R.string.parent_speaker_on else R.string.parent_speaker_off
+                                ),
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onEndSession,
+                        shape = RoundedCornerShape(999.dp),
+                        color = HighContrastCrimson,
+                        modifier = Modifier
+                            .height(42.dp)
+                            .testTag("helper_end_session_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CallEnd,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.helper_end_session),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { isExpanded = false },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.overlay_pill_collapse),
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -913,18 +905,25 @@ private fun HelperLiveVideoCanvas(
             }
             .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
                 var dragStart = Offset.Zero
-                var totalDragY = 0f
-                detectVerticalDragGestures(
+                var totalDrag = Offset.Zero
+                detectDragGestures(
                     onDragStart = { start ->
                         dragStart = start
-                        totalDragY = 0f
+                        totalDrag = Offset.Zero
                     },
-                    onVerticalDrag = { _, dragAmount ->
-                        totalDragY += dragAmount
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        totalDrag += dragAmount
                     },
                     onDragEnd = {
-                        if (!uiState.isPrivacyPaused && abs(totalDragY) >= 48f) {
-                            val direction = if (totalDragY < 0f) SwipeDirection.UP else SwipeDirection.DOWN
+                        val absX = abs(totalDrag.x)
+                        val absY = abs(totalDrag.y)
+                        if (!uiState.isPrivacyPaused && max(absX, absY) >= 48f) {
+                            val direction = if (absX > absY) {
+                                if (totalDrag.x < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT
+                            } else {
+                                if (totalDrag.y < 0f) SwipeDirection.UP else SwipeDirection.DOWN
+                            }
                             val (normX, normY) = computeNormalizedVideoTap(
                                 tapOffset = dragStart,
                                 containerSize = containerSize,
@@ -1122,27 +1121,34 @@ private fun LocalTapConfirmationRipple(
     onFinished: (Long) -> Unit
 ) {
     var visible by remember { mutableStateOf(false) }
+    val pulseProgress = remember(tapFeedback?.eventId) { Animatable(0f) }
 
     LaunchedEffect(tapFeedback?.eventId) {
         if (tapFeedback == null) {
             visible = false
         } else {
             visible = true
-            delay(850L)
+            pulseProgress.snapTo(0f)
+            pulseProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing)
+            )
+            delay(120L)
             visible = false
-            delay(180L)
+            delay(160L)
             onFinished(tapFeedback.eventId)
         }
     }
 
     val tap = tapFeedback ?: return
-    val sizeDp = 88.dp
+    val sizeDp = 52.dp
     val halfPx = with(LocalDensity.current) { (sizeDp / 2).toPx() }
+    val progress = pulseProgress.value
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(120)),
-        exit = fadeOut(tween(180)),
+        enter = fadeIn(tween(100)),
+        exit = fadeOut(tween(160)),
         modifier = Modifier
             .fillMaxSize()
     ) {
@@ -1158,20 +1164,27 @@ private fun LocalTapConfirmationRipple(
                     .size(sizeDp)
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
+                val ringRadius = 6.dp.toPx() + (size.minDimension * 0.34f * progress)
+                val ringAlpha = (0.85f * (1f - progress * 0.55f)).coerceIn(0f, 1f)
                 drawCircle(
-                    color = WarmTerracotta.copy(alpha = 0.25f),
-                    radius = size.minDimension * 0.44f,
+                    color = WarmTerracotta.copy(alpha = ringAlpha * 0.14f),
+                    radius = ringRadius,
                     center = center
                 )
                 drawCircle(
-                    color = WarmTerracotta,
-                    radius = size.minDimension * 0.42f,
+                    color = WarmTerracotta.copy(alpha = ringAlpha),
+                    radius = ringRadius,
                     center = center,
-                    style = Stroke(width = 4.dp.toPx())
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+                drawCircle(
+                    color = WarmTerracotta,
+                    radius = 4.dp.toPx(),
+                    center = center
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = 9.dp.toPx(),
+                    radius = 1.5.dp.toPx(),
                     center = center
                 )
             }
@@ -1192,69 +1205,94 @@ private fun LocalSwipeConfirmationIndicator(
             visible = false
         } else {
             visible = true
-            delay(950L)
+            delay(850L)
             visible = false
-            delay(180L)
+            delay(160L)
             onFinished(swipeFeedback.eventId)
         }
     }
 
     val swipe = swipeFeedback ?: return
-    val widthDp = 128.dp
-    val heightDp = 96.dp
+    val isVertical = swipe.direction == SwipeDirection.UP || swipe.direction == SwipeDirection.DOWN
+    val widthDp = if (isVertical) 42.dp else 80.dp
+    val heightDp = if (isVertical) 80.dp else 42.dp
     val density = LocalDensity.current
-    val halfW = with(density) { (widthDp / 2).toPx() }
-    val halfH = with(density) { (heightDp / 2).toPx() }
+    val widthPx = with(density) { widthDp.toPx() }
+    val heightPx = with(density) { heightDp.toPx() }
     val posX = swipe.offsetX ?: (containerSize.width / 2f)
     val posY = swipe.offsetY ?: (containerSize.height / 2f)
+    val maxX = (containerSize.width - widthPx).roundToInt().coerceAtLeast(0)
+    val maxY = (containerSize.height - heightPx).roundToInt().coerceAtLeast(0)
+
+    val chevronIcon = when (swipe.direction) {
+        SwipeDirection.UP -> Icons.Filled.KeyboardArrowUp
+        SwipeDirection.DOWN -> Icons.Filled.KeyboardArrowDown
+        SwipeDirection.LEFT -> Icons.AutoMirrored.Filled.KeyboardArrowLeft
+        SwipeDirection.RIGHT -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+    }
+    val leadFirst = swipe.direction == SwipeDirection.UP || swipe.direction == SwipeDirection.LEFT
+    val firstAlpha = if (leadFirst) 0.96f else 0.36f
+    val secondAlpha = if (leadFirst) 0.36f else 0.96f
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(120)),
-        exit = fadeOut(tween(180)),
+        enter = fadeIn(tween(110)),
+        exit = fadeOut(tween(160)),
         modifier = Modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xDC1C1B1F),
-                border = BorderStroke(2.dp, WarmTerracotta),
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xD9141615),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = (posX - halfW).roundToInt().coerceAtLeast(0),
-                            y = (posY - halfH).roundToInt().coerceAtLeast(0)
+                            x = (posX - widthPx / 2f).roundToInt().coerceIn(0, maxX),
+                            y = (posY - heightPx / 2f).roundToInt().coerceIn(0, maxY)
                         )
                     }
                     .size(width = widthDp, height = heightDp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = if (swipe.direction == SwipeDirection.UP) {
-                            Icons.Filled.ArrowUpward
-                        } else {
-                            Icons.Filled.ArrowDownward
-                        },
-                        contentDescription = null,
-                        tint = WarmTerracotta,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(
-                            if (swipe.direction == SwipeDirection.UP) {
-                                R.string.overlay_swipe_up
-                            } else {
-                                R.string.overlay_swipe_down
-                            }
-                        ),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                if (isVertical) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = chevronIcon,
+                            contentDescription = null,
+                            tint = WarmTerracotta.copy(alpha = firstAlpha),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Icon(
+                            imageVector = chevronIcon,
+                            contentDescription = null,
+                            tint = WarmTerracotta.copy(alpha = secondAlpha),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = chevronIcon,
+                            contentDescription = null,
+                            tint = WarmTerracotta.copy(alpha = firstAlpha),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Icon(
+                            imageVector = chevronIcon,
+                            contentDescription = null,
+                            tint = WarmTerracotta.copy(alpha = secondAlpha),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }

@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.annotation.RawRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -26,6 +27,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,15 +44,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,11 +69,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
@@ -75,11 +85,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -97,7 +106,9 @@ import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private data class ActiveTapPointer(
     val normX: Float,
@@ -114,8 +125,8 @@ private data class ActiveSwipePointer(
 
 /**
  * Manages the two native system overlay windows for Parent Mode on the Main thread:
- * 1. Full-screen transparent, 100% pass-through (`FLAG_NOT_TOUCHABLE`) tap guidance layer.
- * 2. Compact, touchable floating mini control pill (`Pause`/`Resume` + `End`) at top-end.
+ * 1. Full-screen transparent, 100% pass-through (`FLAG_NOT_TOUCHABLE`) cursor & swipe guidance layer.
+ * 2. Minimal, auto-collapsing edge side-tab (`Pause`/`Resume` + `End`) docked along the screen edge.
  */
 class GestureOverlayController(
     context: Context,
@@ -177,8 +188,8 @@ class GestureOverlayController(
             activeTapFlow.value = null
             activeSwipeFlow.value = ActiveSwipePointer(
                 direction = direction,
-                normX = normalizedX.coerceIn(0.15f, 0.85f),
-                normY = normalizedY.coerceIn(0.25f, 0.75f),
+                normX = normalizedX.coerceIn(0.18f, 0.82f),
+                normY = normalizedY.coerceIn(0.22f, 0.78f),
                 eventId = tapSequence
             )
         }
@@ -275,11 +286,11 @@ class GestureOverlayController(
             setContent {
                 SetuCareTheme {
                     val isPaused by privacyPausedFlow.collectAsState()
-                    FloatingMiniControlPill(
+                    CollapsibleEdgeControlBar(
                         isPrivacyPaused = isPaused,
                         onTogglePrivacy = onTogglePrivacy,
                         onEndSession = onEndSession,
-                        onDrag = { dx, dy -> dragControlPill(dx, dy) }
+                        onVerticalDrag = { dy -> dragControlPillVertically(dy) }
                     )
                 }
             }
@@ -294,8 +305,8 @@ class GestureOverlayController(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = (12 * density).roundToInt()
-            y = (44 * density).roundToInt()
+            x = 0
+            y = (160 * density).roundToInt()
         }
 
         try {
@@ -310,13 +321,12 @@ class GestureOverlayController(
         }
     }
 
-    private fun dragControlPill(deltaX: Float, deltaY: Float) {
+    private fun dragControlPillVertically(deltaY: Float) {
         val view = pillView ?: return
         val params = pillLayoutParams ?: return
-        val (screenW, screenH) = getRealScreenSizePx()
-        val maxX = (screenW - view.width).coerceAtLeast(0)
+        val (_, screenH) = getRealScreenSizePx()
         val maxY = (screenH - view.height).coerceAtLeast(0)
-        params.x = (params.x - deltaX.roundToInt()).coerceIn(0, maxX)
+        params.x = 0
         params.y = (params.y + deltaY.roundToInt()).coerceIn(0, maxY)
         try {
             if (view.isAttachedToWindow) {
@@ -412,51 +422,67 @@ private fun TapPointerOverlayLayer(
     ) {
         val tap = activeTap
         if (tap != null && overlaySize.width > 0 && overlaySize.height > 0) {
-            val pointerBoxSize = 136.dp
-            val halfSizePx = with(LocalDensity.current) { (pointerBoxSize / 2).toPx() }
+            val density = LocalDensity.current
             val pixelX = tap.normX * overlaySize.width.toFloat()
             val pixelY = tap.normY * overlaySize.height.toFloat()
 
-            AnimatedVisibility(
-                visible = tapVisible,
-                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.65f, animationSpec = tween(180)),
-                exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.85f, animationSpec = tween(220)),
-                modifier = Modifier.offset {
-                    IntOffset(
-                        x = (pixelX - halfSizePx).roundToInt(),
-                        y = (pixelY - halfSizePx).roundToInt()
+            if (lottieResId != null) {
+                val lottieSize = 96.dp
+                val halfSizePx = with(density) { (lottieSize / 2).toPx() }
+                AnimatedVisibility(
+                    visible = tapVisible,
+                    enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.75f, animationSpec = tween(160)),
+                    exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (pixelX - halfSizePx).roundToInt(),
+                            y = (pixelY - halfSizePx).roundToInt()
+                        )
+                    }
+                ) {
+                    val composition by rememberLottieComposition(
+                        LottieCompositionSpec.RawRes(lottieResId)
+                    )
+                    val progress by animateLottieCompositionAsState(
+                        composition = composition,
+                        iterations = LottieConstants.IterateForever
+                    )
+                    LottieAnimation(
+                        composition = composition,
+                        progress = { progress },
+                        safeMode = true,
+                        modifier = Modifier.size(lottieSize)
                     )
                 }
-            ) {
-                Box(
-                    modifier = Modifier.size(pointerBoxSize),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (lottieResId != null) {
-                        val composition by rememberLottieComposition(
-                            LottieCompositionSpec.RawRes(lottieResId)
+            } else {
+                val pointerBoxSize = 72.dp
+                val tipOffsetDp = 22.dp
+                val tipOffsetPx = with(density) { tipOffsetDp.toPx() }
+                AnimatedVisibility(
+                    visible = tapVisible,
+                    enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.78f, animationSpec = tween(160)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.92f, animationSpec = tween(180)),
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (pixelX - tipOffsetPx).roundToInt(),
+                            y = (pixelY - tipOffsetPx).roundToInt()
                         )
-                        val progress by animateLottieCompositionAsState(
-                            composition = composition,
-                            iterations = LottieConstants.IterateForever
-                        )
-                        LottieAnimation(
-                            composition = composition,
-                            progress = { progress },
-                            safeMode = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        PureComposeTapRipplePointer()
                     }
+                ) {
+                    SleekTapCursorPointer(
+                        tipOffsetDp = tipOffsetDp,
+                        modifier = Modifier.size(pointerBoxSize)
+                    )
                 }
             }
         }
 
         val swipe = activeSwipe
         if (swipe != null && overlaySize.width > 0 && overlaySize.height > 0) {
-            val swipeWidth = 176.dp
-            val swipeHeight = 200.dp
+            val isHorizontal = swipe.direction == SwipeDirection.LEFT ||
+                swipe.direction == SwipeDirection.RIGHT
+            val swipeWidth = if (isHorizontal) 92.dp else 42.dp
+            val swipeHeight = if (isHorizontal) 42.dp else 92.dp
             val density = LocalDensity.current
             val halfW = with(density) { (swipeWidth / 2).toPx() }
             val halfH = with(density) { (swipeHeight / 2).toPx() }
@@ -467,8 +493,8 @@ private fun TapPointerOverlayLayer(
 
             AnimatedVisibility(
                 visible = swipeVisible,
-                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)),
-                exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.9f, animationSpec = tween(220)),
+                enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = tween(170)),
+                exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.92f, animationSpec = tween(200)),
                 modifier = Modifier.offset {
                     IntOffset(
                         x = (pixelX - halfW).roundToInt(),
@@ -476,7 +502,7 @@ private fun TapPointerOverlayLayer(
                     )
                 }
             ) {
-                SwipeGuideOverlayCard(
+                MinimalSwipeTrailOverlay(
                     direction = swipe.direction,
                     modifier = Modifier.size(width = swipeWidth, height = swipeHeight)
                 )
@@ -486,297 +512,304 @@ private fun TapPointerOverlayLayer(
 }
 
 @Composable
-private fun SwipeGuideOverlayCard(
+private fun MinimalSwipeTrailOverlay(
     direction: SwipeDirection,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "swipe_guide")
+    val infiniteTransition = rememberInfiniteTransition(label = "minimal_swipe")
     val progress by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "swipe_glide"
+        label = "swipe_progress"
     )
 
-    val travelDp = 42f
-    val glideOffsetDp = if (direction == SwipeDirection.UP) {
-        travelDp * (0.5f - progress)
-    } else {
-        travelDp * (progress - 0.5f)
+    val travelDp = 24f
+    val glideOffsetDp = when (direction) {
+        SwipeDirection.UP, SwipeDirection.LEFT -> travelDp * (0.5f - progress)
+        SwipeDirection.DOWN, SwipeDirection.RIGHT -> travelDp * (progress - 0.5f)
     }
+    val motionAlpha = sin(progress * PI).toFloat().coerceIn(0.25f, 1f)
+    val isHorizontal = direction == SwipeDirection.LEFT || direction == SwipeDirection.RIGHT
 
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xD9141615),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+        shadowElevation = 6.dp,
+        modifier = modifier
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xEC1C1B1F),
-            border = BorderStroke(2.5.dp, WarmTerracotta),
-            shadowElevation = 10.dp
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Box(
+                modifier = Modifier
+                    .then(
+                        if (isHorizontal) {
+                            Modifier.offset(x = glideOffsetDp.dp)
+                        } else {
+                            Modifier.offset(y = glideOffsetDp.dp)
+                        }
+                    )
+                    .alpha(motionAlpha),
+                contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 58.dp, height = 96.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(WarmTerracotta.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.offset(y = glideOffsetDp.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (direction == SwipeDirection.UP) {
-                                Icons.Filled.ArrowUpward
-                            } else {
-                                Icons.Filled.ArrowDownward
-                            },
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.TouchApp,
-                            contentDescription = null,
-                            tint = WarmTerracotta,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = WarmTerracotta,
-                    border = BorderStroke(1.5.dp, Color.White)
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (direction == SwipeDirection.UP) {
-                                R.string.overlay_swipe_up
-                            } else {
-                                R.string.overlay_swipe_down
-                            }
-                        ),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                    )
-                }
+                        .size(28.dp)
+                        .background(WarmTerracotta.copy(alpha = 0.26f), CircleShape)
+                )
+                Icon(
+                    imageVector = when (direction) {
+                        SwipeDirection.UP -> Icons.Filled.KeyboardArrowUp
+                        SwipeDirection.DOWN -> Icons.Filled.KeyboardArrowDown
+                        SwipeDirection.LEFT -> Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                        SwipeDirection.RIGHT -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    },
+                    contentDescription = stringResource(
+                        when (direction) {
+                            SwipeDirection.UP -> R.string.overlay_swipe_up
+                            SwipeDirection.DOWN -> R.string.overlay_swipe_down
+                            SwipeDirection.LEFT -> R.string.overlay_swipe_left
+                            SwipeDirection.RIGHT -> R.string.overlay_swipe_right
+                        }
+                    ),
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PureComposeTapRipplePointer() {
-    val infiniteTransition = rememberInfiniteTransition(label = "tap_pointer_ripple")
+private fun SleekTapCursorPointer(
+    tipOffsetDp: Dp,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "sleek_cursor")
     val ring1Progress by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "ring1"
+        label = "cursor_ring1"
     )
     val ring2Progress by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 1050,
-                delayMillis = 360,
-                easing = LinearEasing
-            ),
+            animation = tween(durationMillis = 1000, delayMillis = 320, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "ring2"
+        label = "cursor_ring2"
     )
-    val bounceOffsetY by infiniteTransition.animateFloat(
-        initialValue = -4f,
-        targetValue = 5f,
+    val pressNudge by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 2.6f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "bounce"
+        label = "cursor_nudge"
     )
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val maxRadius = size.minDimension * 0.46f
+    Canvas(modifier = modifier) {
+        val tipPx = tipOffsetDp.toPx()
+        val tip = Offset(tipPx, tipPx)
 
-            // Outer expanding terracotta halo
-            val r1 = maxRadius * (0.28f + 0.72f * ring1Progress)
-            drawCircle(
-                color = WarmTerracotta.copy(alpha = (1f - ring1Progress) * 0.75f),
-                radius = r1,
-                center = center,
-                style = Stroke(width = 7.dp.toPx())
-            )
+        // Thin, crisp ripple waves centered at exact pointer tip
+        drawCircle(
+            color = WarmTerracotta.copy(alpha = (1f - ring1Progress) * 0.72f),
+            radius = 4.dp.toPx() + 16.dp.toPx() * ring1Progress,
+            center = tip,
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = (1f - ring2Progress) * 0.55f),
+            radius = 3.dp.toPx() + 12.dp.toPx() * ring2Progress,
+            center = tip,
+            style = Stroke(width = 1.2.dp.toPx())
+        )
+        drawCircle(
+            color = WarmTerracotta,
+            radius = 2.5.dp.toPx(),
+            center = tip
+        )
 
-            // Secondary warm amber-white inner wave
-            val r2 = maxRadius * (0.22f + 0.68f * ring2Progress)
-            drawCircle(
-                color = Color(0xFFFFB74D).copy(alpha = (1f - ring2Progress) * 0.75f),
-                radius = r2,
-                center = center,
-                style = Stroke(width = 5.dp.toPx())
-            )
-
-            // Soft glowing core halo
-            drawCircle(
-                color = WarmTerracotta.copy(alpha = 0.28f),
-                radius = 24.dp.toPx(),
-                center = center
-            )
-
-            // Crisp bright white + terracotta center target bullseye
-            drawCircle(
-                color = Color.White,
-                radius = 15.dp.toPx(),
-                center = center
-            )
-            drawCircle(
-                color = WarmTerracotta,
-                radius = 10.dp.toPx(),
-                center = center
-            )
+        // Precision macOS/Figma-style vector pointer arrow anchored at tip
+        val cursorPath = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(0f, 22.dp.toPx())
+            lineTo(5.8.dp.toPx(), 17.dp.toPx())
+            lineTo(9.8.dp.toPx(), 25.5.dp.toPx())
+            lineTo(13.2.dp.toPx(), 24.dp.toPx())
+            lineTo(9.2.dp.toPx(), 15.5.dp.toPx())
+            lineTo(16.5.dp.toPx(), 15.2.dp.toPx())
+            close()
         }
 
-        // Bouncing touch-finger indicator just below center bullseye
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.offset(y = (34 + bounceOffsetY).dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = WarmTerracotta,
-                border = BorderStroke(2.dp, Color.White),
-                shadowElevation = 6.dp
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.TouchApp,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.overlay_tap_here),
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+        val nudgePx = pressNudge.dp.toPx()
+        translate(left = tipPx + nudgePx, top = tipPx + nudgePx) {
+            translate(left = 1.2.dp.toPx(), top = 1.8.dp.toPx()) {
+                drawPath(path = cursorPath, color = Color.Black.copy(alpha = 0.34f))
             }
+            drawPath(
+                path = cursorPath,
+                color = Color.White,
+                style = Stroke(
+                    width = 2.4.dp.toPx(),
+                    join = StrokeJoin.Round,
+                    cap = StrokeCap.Round
+                )
+            )
+            drawPath(
+                path = cursorPath,
+                color = Color(0xFFE05A2B)
+            )
         }
     }
 }
 
 @Composable
-private fun FloatingMiniControlPill(
+private fun CollapsibleEdgeControlBar(
     isPrivacyPaused: Boolean,
     onTogglePrivacy: () -> Unit,
     onEndSession: () -> Unit,
-    onDrag: (Float, Float) -> Unit
+    onVerticalDrag: (Float) -> Unit
 ) {
+    var isExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isExpanded, isPrivacyPaused) {
+        if (isExpanded) {
+            delay(4000L)
+            isExpanded = false
+        }
+    }
+
+    val edgeShape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+
     Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = Color(0xF51C1B1F),
-        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.22f)),
+        shape = edgeShape,
+        color = Color(0xE8151716),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
         modifier = Modifier
-            .shadow(10.dp, RoundedCornerShape(999.dp))
+            .shadow(8.dp, edgeShape)
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    onDrag(dragAmount.x, dragAmount.y)
+                    onVerticalDrag(dragAmount.y)
                 }
             }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .background(
-                        color = if (isPrivacyPaused) WarmTerracotta else Color(0xFF4CAF50),
-                        shape = CircleShape
+        AnimatedContent(
+            targetState = isExpanded,
+            label = "parent_edge_sidebar"
+        ) { expanded ->
+            if (!expanded) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .size(width = 26.dp, height = 62.dp)
+                        .clickable { isExpanded = true }
+                        .testTag("overlay_pill_expand_handle")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(
+                                color = if (isPrivacyPaused) WarmTerracotta else Color(0xFF4CAF50),
+                                shape = CircleShape
+                            )
                     )
-            )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    Icon(
+                        imageVector = Icons.Filled.ChevronLeft,
+                        contentDescription = stringResource(R.string.overlay_pill_expand),
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            onTogglePrivacy()
+                            isExpanded = false
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isPrivacyPaused) DeepSageGreen else WarmTerracotta,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("overlay_pill_privacy_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPrivacyPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(
+                                if (isPrivacyPaused) R.string.overlay_pill_resume else R.string.overlay_pill_pause
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White
+                        )
+                    }
 
-            Button(
-                onClick = onTogglePrivacy,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isPrivacyPaused) DeepSageGreen else WarmTerracotta,
-                    contentColor = Color.White
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .height(40.dp)
-                    .testTag("overlay_pill_privacy_button")
-            ) {
-                Icon(
-                    imageVector = if (isPrivacyPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(
-                        if (isPrivacyPaused) R.string.overlay_pill_resume else R.string.overlay_pill_pause
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White
-                )
-            }
+                    Button(
+                        onClick = onEndSession,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighContrastCrimson,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("overlay_pill_end_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CallEnd,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.overlay_pill_end),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White
+                        )
+                    }
 
-            Button(
-                onClick = onEndSession,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HighContrastCrimson,
-                    contentColor = Color.White
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .height(40.dp)
-                    .testTag("overlay_pill_end_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.CallEnd,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.overlay_pill_end),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White
-                )
+                    IconButton(
+                        onClick = { isExpanded = false },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = stringResource(R.string.overlay_pill_collapse),
+                            tint = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
     }

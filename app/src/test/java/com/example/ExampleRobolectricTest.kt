@@ -77,13 +77,23 @@ class ExampleRobolectricTest {
         val swipeDownEvent = GestureProtocol.decode(swipeDownJson) as DataChannelControlEvent.Swipe
         assertEquals(SwipeDirection.DOWN, swipeDownEvent.direction)
 
+        val swipeLeftJson = GestureProtocol.encodeSwipe(SwipeDirection.LEFT, 0.7f, 0.5f)
+        val swipeLeftEvent = GestureProtocol.decode(swipeLeftJson) as DataChannelControlEvent.Swipe
+        assertEquals(SwipeDirection.LEFT, swipeLeftEvent.direction)
+        assertEquals(0.7f, swipeLeftEvent.x, 0.001f)
+
+        val swipeRightJson = GestureProtocol.encodeSwipe(SwipeDirection.RIGHT, 0.3f, 0.5f)
+        val swipeRightEvent = GestureProtocol.decode(swipeRightJson) as DataChannelControlEvent.Swipe
+        assertEquals(SwipeDirection.RIGHT, swipeRightEvent.direction)
+        assertEquals(0.3f, swipeRightEvent.x, 0.001f)
+
         val privacyJson = GestureProtocol.encodePrivacy(true)
         val privacyEvent = GestureProtocol.decode(privacyJson) as DataChannelControlEvent.Privacy
         assertTrue(privacyEvent.paused)
 
         assertNull(GestureProtocol.decode("{bad-json"))
         assertNull(GestureProtocol.decode("""{"type":"TAP","x":2.0,"y":0.5}"""))
-        assertNull(GestureProtocol.decode("""{"type":"SWIPE","direction":"LEFT"}"""))
+        assertNull(GestureProtocol.decode("""{"type":"SWIPE","direction":"DIAGONAL"}"""))
     }
 
     @Test

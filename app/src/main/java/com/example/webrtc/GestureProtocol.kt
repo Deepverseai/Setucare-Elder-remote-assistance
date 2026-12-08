@@ -4,7 +4,9 @@ import org.json.JSONObject
 
 enum class SwipeDirection {
     UP,
-    DOWN
+    DOWN,
+    LEFT,
+    RIGHT
 }
 
 sealed interface DataChannelControlEvent {
@@ -67,6 +69,8 @@ object GestureProtocol {
                     val direction = when (obj.optString("direction").uppercase()) {
                         "UP" -> SwipeDirection.UP
                         "DOWN" -> SwipeDirection.DOWN
+                        "LEFT" -> SwipeDirection.LEFT
+                        "RIGHT" -> SwipeDirection.RIGHT
                         else -> return null
                     }
                     val x = obj.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f)

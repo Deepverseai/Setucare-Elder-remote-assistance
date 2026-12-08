@@ -79,6 +79,10 @@
     <string name="overlay_tap_here">Tap here</string>
     <string name="overlay_swipe_up">Swipe up</string>
     <string name="overlay_swipe_down">Swipe down</string>
+    <string name="overlay_swipe_left">Swipe left</string>
+    <string name="overlay_swipe_right">Swipe right</string>
+    <string name="overlay_pill_expand">Show controls</string>
+    <string name="overlay_pill_collapse">Hide controls</string>
     <string name="notification_channel_name">Live Help Session</string>
     <string name="notification_channel_desc">Shows when your screen and voice are being shared with family.</string>
     <string name="notification_title">SetuCare Help Active</string>
