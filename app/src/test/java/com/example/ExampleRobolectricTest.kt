@@ -32,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.xmlpull.v1.XmlPullParser
 import android.os.Looper
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -223,6 +224,29 @@ class ExampleRobolectricTest {
             server.close()
             serverThread.join(1000)
         }
+    }
+
+    @Test
+    fun `backup rules exclude onboarding shared preferences on cloud backup and transfer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(xmlContainsExcludePath(context, R.xml.backup_rules, "setucare_onboarding_prefs.xml"))
+        assertTrue(xmlContainsExcludePath(context, R.xml.data_extraction_rules, "setucare_onboarding_prefs.xml"))
+    }
+
+    private fun xmlContainsExcludePath(context: Context, xmlResId: Int, expectedPath: String): Boolean {
+        val parser = context.resources.getXml(xmlResId)
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "exclude") {
+                val domain = parser.getAttributeValue(null, "domain")
+                val path = parser.getAttributeValue(null, "path")
+                if (domain == "sharedpref" && path == expectedPath) {
+                    return true
+                }
+            }
+            event = parser.next()
+        }
+        return false
     }
 
     private fun startOneShotWsServer(initialMessageJson: String): Triple<ServerSocket, String, Thread> {

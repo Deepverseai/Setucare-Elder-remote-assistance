@@ -2,9 +2,13 @@ package com.example
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.example.overlay.clampOverlayVerticalOffset
 import com.example.overlay.mapNormalizedDisplayPointToOverlayLocal
+import com.example.ui.VideoPointerGesture
 import com.example.ui.computeFittedVideoBounds
 import com.example.ui.computeNormalizedVideoTap
+import com.example.ui.resolveVideoPointerGesture
+import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,5 +155,33 @@ class ExampleUnitTest {
         )
         assertEquals(1080f, clamped.x, 0.001f)
         assertEquals(0f, clamped.y, 0.001f)
+    }
+
+    @Test
+    fun `resolveVideoPointerGesture eliminates dead zone between jittery tap and 4-way swipe`() {
+        val down = Offset(400f, 600f)
+
+        // Small jitter (< 72f threshold at xxhdpi) still resolves cleanly to Tap at downOffset
+        val jitterTap = resolveVideoPointerGesture(down, Offset(440f, 630f), swipeThresholdPx = 72f)
+        assertEquals(VideoPointerGesture.Tap(down), jitterTap)
+
+        val swipeLeft = resolveVideoPointerGesture(down, Offset(310f, 610f), swipeThresholdPx = 72f)
+        assertEquals(VideoPointerGesture.Swipe(SwipeDirection.LEFT, down), swipeLeft)
+
+        val swipeRight = resolveVideoPointerGesture(down, Offset(490f, 595f), swipeThresholdPx = 72f)
+        assertEquals(VideoPointerGesture.Swipe(SwipeDirection.RIGHT, down), swipeRight)
+
+        val swipeUp = resolveVideoPointerGesture(down, Offset(405f, 510f), swipeThresholdPx = 72f)
+        assertEquals(VideoPointerGesture.Swipe(SwipeDirection.UP, down), swipeUp)
+
+        val swipeDown = resolveVideoPointerGesture(down, Offset(395f, 690f), swipeThresholdPx = 72f)
+        assertEquals(VideoPointerGesture.Swipe(SwipeDirection.DOWN, down), swipeDown)
+    }
+
+    @Test
+    fun `clampOverlayVerticalOffset keeps edge pill onscreen after rotation`() {
+        assertEquals(900, clampOverlayVerticalOffset(currentY = 1900, viewHeight = 180, displayHeight = 1080))
+        assertEquals(0, clampOverlayVerticalOffset(currentY = -50, viewHeight = 180, displayHeight = 1080))
+        assertEquals(300, clampOverlayVerticalOffset(currentY = 300, viewHeight = 180, displayHeight = 2400))
     }
 }

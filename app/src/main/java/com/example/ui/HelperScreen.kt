@@ -24,8 +24,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +93,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -950,48 +951,58 @@ private fun HelperLiveVideoCanvas(
         modifier = modifier
             .onSizeChanged(onContainerSizeChanged)
             .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
-                detectTapGestures { offset ->
-                    if (uiState.isPrivacyPaused) return@detectTapGestures
-                    val (normX, normY) = computeNormalizedVideoTap(
-                        tapOffset = offset,
-                        containerSize = containerSize,
-                        videoWidth = frameWidth,
-                        videoHeight = frameHeight
-                    )
-                    onTapVideo(normX, normY, offset.x, offset.y)
-                }
-            }
-            .pointerInput(containerSize, frameWidth, frameHeight, uiState.isPrivacyPaused) {
-                var dragStart = Offset.Zero
-                var totalDrag = Offset.Zero
-                detectDragGestures(
-                    onDragStart = { start ->
-                        dragStart = start
-                        totalDrag = Offset.Zero
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        totalDrag += dragAmount
-                    },
-                    onDragEnd = {
-                        val absX = abs(totalDrag.x)
-                        val absY = abs(totalDrag.y)
-                        if (!uiState.isPrivacyPaused && max(absX, absY) >= 48f) {
-                            val direction = if (absX > absY) {
-                                if (totalDrag.x < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT
-                            } else {
-                                if (totalDrag.y < 0f) SwipeDirection.UP else SwipeDirection.DOWN
-                            }
+                val swipeThresholdPx = 24.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (uiState.isPrivacyPaused) return@awaitEachGesture
+
+                    val downPos = down.position
+                    var lastPos = downPos
+                    var completedNormally = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val tracked = event.changes.firstOrNull { it.id == down.id }
+                            ?: break
+                        lastPos = tracked.position
+                        if (tracked.changedToUp()) {
+                            completedNormally = true
+                            tracked.consume()
+                            break
+                        } else if (!tracked.pressed) {
+                            break
+                        }
+                    }
+
+                    if (!completedNormally || uiState.isPrivacyPaused) return@awaitEachGesture
+
+                    when (val gesture = resolveVideoPointerGesture(downPos, lastPos, swipeThresholdPx)) {
+                        is VideoPointerGesture.Tap -> {
                             val (normX, normY) = computeNormalizedVideoTap(
-                                tapOffset = dragStart,
+                                tapOffset = gesture.offset,
                                 containerSize = containerSize,
                                 videoWidth = frameWidth,
                                 videoHeight = frameHeight
                             )
-                            onSwipeVideo(direction, normX, normY, dragStart.x, dragStart.y)
+                            onTapVideo(normX, normY, gesture.offset.x, gesture.offset.y)
+                        }
+                        is VideoPointerGesture.Swipe -> {
+                            val (normX, normY) = computeNormalizedVideoTap(
+                                tapOffset = gesture.startOffset,
+                                containerSize = containerSize,
+                                videoWidth = frameWidth,
+                                videoHeight = frameHeight
+                            )
+                            onSwipeVideo(
+                                gesture.direction,
+                                normX,
+                                normY,
+                                gesture.startOffset.x,
+                                gesture.startOffset.y
+                            )
                         }
                     }
-                )
+                }
             }
             .testTag("helper_video_touch_surface"),
         contentAlignment = Alignment.Center
@@ -1356,6 +1367,37 @@ private fun LocalSwipeConfirmationIndicator(
                 }
             }
         }
+    }
+}
+
+internal sealed interface VideoPointerGesture {
+    data class Tap(val offset: Offset) : VideoPointerGesture
+    data class Swipe(val direction: SwipeDirection, val startOffset: Offset) : VideoPointerGesture
+}
+
+/**
+ * Classifies a completed pointer gesture without a dead zone: movements strictly below
+ * [swipeThresholdPx] resolve to a tap at [downOffset], while movements at or above
+ * [swipeThresholdPx] resolve to the dominant 4-way swipe direction anchored at [downOffset].
+ */
+internal fun resolveVideoPointerGesture(
+    downOffset: Offset,
+    endOffset: Offset,
+    swipeThresholdPx: Float
+): VideoPointerGesture {
+    val dx = endOffset.x - downOffset.x
+    val dy = endOffset.y - downOffset.y
+    val absX = abs(dx)
+    val absY = abs(dy)
+    return if (max(absX, absY) >= swipeThresholdPx) {
+        val direction = if (absX > absY) {
+            if (dx < 0f) SwipeDirection.LEFT else SwipeDirection.RIGHT
+        } else {
+            if (dy < 0f) SwipeDirection.UP else SwipeDirection.DOWN
+        }
+        VideoPointerGesture.Swipe(direction = direction, startOffset = downOffset)
+    } else {
+        VideoPointerGesture.Tap(offset = downOffset)
     }
 }
 

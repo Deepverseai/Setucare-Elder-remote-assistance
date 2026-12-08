@@ -1,6 +1,8 @@
 package com.example.overlay
 
+import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -144,10 +146,23 @@ class GestureOverlayController(
 
     private var pointerView: ComposeView? = null
     private var pointerLifecycleOwner: OverlayLifecycleOwner? = null
+    private var pointerLayoutParams: WindowManager.LayoutParams? = null
 
     private var pillView: ComposeView? = null
     private var pillLifecycleOwner: OverlayLifecycleOwner? = null
     private var pillLayoutParams: WindowManager.LayoutParams? = null
+    private var configCallbacksRegistered: Boolean = false
+
+    private val configurationCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            runOnMain {
+                refreshOverlayBoundsForCurrentDisplay()
+            }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
+    }
 
     private val activeTapFlow = MutableStateFlow<ActiveTapPointer?>(null)
     private val activeSwipeFlow = MutableStateFlow<ActiveSwipePointer?>(null)
@@ -206,9 +221,11 @@ class GestureOverlayController(
         runOnMain {
             activeTapFlow.value = null
             activeSwipeFlow.value = null
+            unregisterConfigCallbacksIfNeeded()
             detachWindow(pointerView, pointerLifecycleOwner)
             pointerView = null
             pointerLifecycleOwner = null
+            pointerLayoutParams = null
 
             detachWindow(pillView, pillLifecycleOwner)
             pillView = null
@@ -276,10 +293,12 @@ class GestureOverlayController(
         }
 
         try {
+            ensureConfigCallbacksRegistered()
             owner.onAttach()
             windowManager.addView(composeView, params)
             pointerView = composeView
             pointerLifecycleOwner = owner
+            pointerLayoutParams = params
         } catch (e: Exception) {
             Log.e(TAG, "Failed to attach tap pointer overlay window", e)
             owner.onDetach()
@@ -322,6 +341,7 @@ class GestureOverlayController(
         }
 
         try {
+            ensureConfigCallbacksRegistered()
             owner.onAttach()
             windowManager.addView(composeView, params)
             pillView = composeView
@@ -337,15 +357,73 @@ class GestureOverlayController(
         val view = pillView ?: return
         val params = pillLayoutParams ?: return
         val (_, screenH) = getRealScreenSizePx()
-        val maxY = (screenH - view.height).coerceAtLeast(0)
         params.x = 0
-        params.y = (params.y + deltaY.roundToInt()).coerceIn(0, maxY)
+        params.y = clampOverlayVerticalOffset(
+            currentY = params.y + deltaY.roundToInt(),
+            viewHeight = view.height,
+            displayHeight = screenH
+        )
         try {
             if (view.isAttachedToWindow) {
                 windowManager.updateViewLayout(view, params)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to update control pill overlay position", e)
+        }
+    }
+
+    private fun ensureConfigCallbacksRegistered() {
+        if (!configCallbacksRegistered) {
+            appContext.registerComponentCallbacks(configurationCallbacks)
+            configCallbacksRegistered = true
+        }
+    }
+
+    private fun unregisterConfigCallbacksIfNeeded() {
+        if (configCallbacksRegistered) {
+            try {
+                appContext.unregisterComponentCallbacks(configurationCallbacks)
+            } catch (_: Exception) {
+            } finally {
+                configCallbacksRegistered = false
+            }
+        }
+    }
+
+    private fun refreshOverlayBoundsForCurrentDisplay() {
+        val (realW, realH) = getRealScreenSizePx()
+        val pView = pointerView
+        val pParams = pointerLayoutParams
+        if (pView != null && pParams != null && pView.isAttachedToWindow) {
+            val targetW = realW.coerceAtLeast(1)
+            val targetH = realH.coerceAtLeast(1)
+            if (pParams.width != targetW || pParams.height != targetH) {
+                pParams.width = targetW
+                pParams.height = targetH
+                try {
+                    windowManager.updateViewLayout(pView, pParams)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to resize pointer overlay window on configuration change", e)
+                }
+            }
+        }
+
+        val cView = pillView
+        val cParams = pillLayoutParams
+        if (cView != null && cParams != null && cView.isAttachedToWindow) {
+            val clampedY = clampOverlayVerticalOffset(
+                currentY = cParams.y,
+                viewHeight = cView.height,
+                displayHeight = realH
+            )
+            if (clampedY != cParams.y) {
+                cParams.y = clampedY
+                try {
+                    windowManager.updateViewLayout(cView, cParams)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to clamp control pill overlay on configuration change", e)
+                }
+            }
         }
     }
 
@@ -395,6 +473,15 @@ internal data class OverlayLocalPoint(
     val x: Float,
     val y: Float
 )
+
+internal fun clampOverlayVerticalOffset(
+    currentY: Int,
+    viewHeight: Int,
+    displayHeight: Int
+): Int {
+    val maxY = (displayHeight - viewHeight.coerceAtLeast(0)).coerceAtLeast(0)
+    return currentY.coerceIn(0, maxY)
+}
 
 /**
  * Maps normalized physical display coordinates (`0f..1f`, matching MediaProjection capture space)
