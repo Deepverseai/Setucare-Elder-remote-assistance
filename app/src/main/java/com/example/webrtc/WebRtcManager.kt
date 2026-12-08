@@ -10,8 +10,10 @@ import android.view.WindowManager
 import com.setucare.app.config.AppConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -81,6 +83,7 @@ interface WebRtcSignalingCallbacks {
     fun onLocalOfferCreated(sdp: String)
     fun onLocalAnswerCreated(sdp: String)
     fun onLocalIceCandidate(sdpMid: String?, sdpMLineIndex: Int, candidate: String)
+    fun onIceRestartRequested() = Unit
 }
 
 /**
@@ -95,8 +98,10 @@ class WebRtcManager(
     private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val iceMutex = Mutex()
+    private val negotiationMutex = Mutex()
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
     private val isDisposed = AtomicBoolean(false)
+    private var iceRestartJob: Job? = null
 
     private val eglBase: EglBase = EglBase.create()
     val eglBaseContext: EglBase.Context
@@ -249,56 +254,99 @@ class WebRtcManager(
         _sessionState.value = WebRtcSessionState.Negotiating
 
         scope.launch {
-            val constraints = MediaConstraints().apply {
-                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+            negotiationMutex.withLock {
+                if (isDisposed.get()) return@withLock
+                val constraints = MediaConstraints().apply {
+                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+                }
+                val offer = pc.awaitCreateOffer(constraints)
+                if (isDisposed.get()) return@withLock
+                if (offer == null) {
+                    _sessionState.value = WebRtcSessionState.Failed("Could not create WebRTC offer.")
+                    return@withLock
+                }
+                val setOk = pc.awaitSetLocalDescription(offer)
+                if (isDisposed.get()) return@withLock
+                if (!setOk) {
+                    _sessionState.value = WebRtcSessionState.Failed("Could not apply local offer.")
+                    return@withLock
+                }
+                callbacks.onLocalOfferCreated(offer.description)
             }
-            val offer = pc.awaitCreateOffer(constraints)
-            if (offer == null) {
-                _sessionState.value = WebRtcSessionState.Failed("Could not create WebRTC offer.")
-                return@launch
-            }
-            val setOk = pc.awaitSetLocalDescription(offer)
-            if (!setOk) {
-                _sessionState.value = WebRtcSessionState.Failed("Could not apply local offer.")
-                return@launch
-            }
-            callbacks.onLocalOfferCreated(offer.description)
         }
     }
 
     /**
-     * Parent handles Helper's SDP Offer, flushes buffered ICE candidates, creates and sends SDP Answer.
+     * Triggers an ICE restart offer from Helper when network switching breaks ICE.
+     */
+    fun restartIce() {
+        if (isDisposed.get() || role != SessionRole.HELPER) return
+        val pc = peerConnection ?: return
+
+        scope.launch {
+            negotiationMutex.withLock {
+                if (isDisposed.get()) return@withLock
+                if (pc.signalingState() != PeerConnection.SignalingState.STABLE) {
+                    Log.w(TAG, "Skipping ICE restart; signalingState=${pc.signalingState()}")
+                    return@withLock
+                }
+                _sessionState.value = WebRtcSessionState.Reconnecting
+                val constraints = MediaConstraints().apply {
+                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+                }
+                val offer = pc.awaitCreateOffer(constraints) ?: return@withLock
+                if (isDisposed.get()) return@withLock
+                if (!pc.awaitSetLocalDescription(offer)) return@withLock
+                if (isDisposed.get()) return@withLock
+                callbacks.onLocalOfferCreated(offer.description)
+            }
+        }
+    }
+
+    /**
+     * Parent handles Helper's SDP Offer (initial or ICE-restart), flushes buffered ICE
+     * candidates, creates and sends SDP Answer.
      */
     fun handleRemoteOffer(sdp: String) {
         if (isDisposed.get()) return
         val pc = peerConnection ?: return
-        _sessionState.value = WebRtcSessionState.Negotiating
+        if (_sessionState.value !is WebRtcSessionState.Reconnecting) {
+            _sessionState.value = WebRtcSessionState.Negotiating
+        }
 
         scope.launch {
-            val remoteDesc = SessionDescription(SessionDescription.Type.OFFER, sdp)
-            val setRemoteOk = pc.awaitSetRemoteDescription(remoteDesc)
-            if (!setRemoteOk) {
-                _sessionState.value = WebRtcSessionState.Failed("Could not accept incoming offer.")
-                return@launch
-            }
-            flushBufferedIceCandidates(pc)
+            negotiationMutex.withLock {
+                if (isDisposed.get()) return@withLock
+                val remoteDesc = SessionDescription(SessionDescription.Type.OFFER, sdp)
+                val setRemoteOk = pc.awaitSetRemoteDescription(remoteDesc)
+                if (isDisposed.get()) return@withLock
+                if (!setRemoteOk) {
+                    _sessionState.value = WebRtcSessionState.Failed("Could not accept incoming offer.")
+                    return@withLock
+                }
+                flushBufferedIceCandidates(pc)
 
-            val constraints = MediaConstraints().apply {
-                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
+                val constraints = MediaConstraints().apply {
+                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
+                }
+                val answer = pc.awaitCreateAnswer(constraints)
+                if (isDisposed.get()) return@withLock
+                if (answer == null) {
+                    _sessionState.value = WebRtcSessionState.Failed("Could not create WebRTC answer.")
+                    return@withLock
+                }
+                val setLocalOk = pc.awaitSetLocalDescription(answer)
+                if (isDisposed.get()) return@withLock
+                if (!setLocalOk) {
+                    _sessionState.value = WebRtcSessionState.Failed("Could not apply local answer.")
+                    return@withLock
+                }
+                callbacks.onLocalAnswerCreated(answer.description)
             }
-            val answer = pc.awaitCreateAnswer(constraints)
-            if (answer == null) {
-                _sessionState.value = WebRtcSessionState.Failed("Could not create WebRTC answer.")
-                return@launch
-            }
-            val setLocalOk = pc.awaitSetLocalDescription(answer)
-            if (!setLocalOk) {
-                _sessionState.value = WebRtcSessionState.Failed("Could not apply local answer.")
-                return@launch
-            }
-            callbacks.onLocalAnswerCreated(answer.description)
         }
     }
 
@@ -310,13 +358,17 @@ class WebRtcManager(
         val pc = peerConnection ?: return
 
         scope.launch {
-            val remoteDesc = SessionDescription(SessionDescription.Type.ANSWER, sdp)
-            val ok = pc.awaitSetRemoteDescription(remoteDesc)
-            if (!ok) {
-                _sessionState.value = WebRtcSessionState.Failed("Could not accept remote answer.")
-                return@launch
+            negotiationMutex.withLock {
+                if (isDisposed.get()) return@withLock
+                val remoteDesc = SessionDescription(SessionDescription.Type.ANSWER, sdp)
+                val ok = pc.awaitSetRemoteDescription(remoteDesc)
+                if (isDisposed.get()) return@withLock
+                if (!ok) {
+                    _sessionState.value = WebRtcSessionState.Failed("Could not accept remote answer.")
+                    return@withLock
+                }
+                flushBufferedIceCandidates(pc)
             }
-            flushBufferedIceCandidates(pc)
         }
     }
 
@@ -388,6 +440,8 @@ class WebRtcManager(
 
     fun dispose() {
         if (!isDisposed.compareAndSet(false, true)) return
+        iceRestartJob?.cancel()
+        iceRestartJob = null
         scope.cancel()
         _sessionState.value = WebRtcSessionState.Closed
         _remoteVideoTrack.value = null
@@ -579,17 +633,35 @@ class WebRtcManager(
             when (newState) {
                 PeerConnection.IceConnectionState.CONNECTED,
                 PeerConnection.IceConnectionState.COMPLETED -> {
+                    iceRestartJob?.cancel()
+                    iceRestartJob = null
                     _sessionState.value = WebRtcSessionState.Connected
                 }
                 PeerConnection.IceConnectionState.DISCONNECTED -> {
                     _sessionState.value = WebRtcSessionState.Reconnecting
+                    iceRestartJob?.cancel()
+                    iceRestartJob = scope.launch {
+                        delay(ICE_RESTART_DEBOUNCE_MS)
+                        if (isDisposed.get() || _sessionState.value != WebRtcSessionState.Reconnecting) {
+                            return@launch
+                        }
+                        if (role == SessionRole.HELPER) {
+                            restartIce()
+                        } else {
+                            callbacks.onIceRestartRequested()
+                        }
+                    }
                 }
                 PeerConnection.IceConnectionState.FAILED -> {
+                    iceRestartJob?.cancel()
+                    iceRestartJob = null
                     _sessionState.value = WebRtcSessionState.Failed(
                         "Could not connect peer-to-peer. Please check internet connection or configure a TURN server."
                     )
                 }
                 PeerConnection.IceConnectionState.CLOSED -> {
+                    iceRestartJob?.cancel()
+                    iceRestartJob = null
                     _sessionState.value = WebRtcSessionState.Closed
                 }
                 else -> Unit
@@ -711,6 +783,7 @@ class WebRtcManager(
         private const val LOCAL_STREAM_ID = "setucare_stream"
         private const val LOCAL_AUDIO_TRACK_ID = "setucare_audio_track"
         private const val LOCAL_VIDEO_TRACK_ID = "setucare_screen_track"
+        private const val ICE_RESTART_DEBOUNCE_MS = 4000L
 
         private val factoryInitialized = AtomicBoolean(false)
 

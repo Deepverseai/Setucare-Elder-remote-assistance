@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.signaling.SignalingClient
 import com.example.signaling.SignalingMessage
 import com.example.signaling.SignalingState
@@ -48,6 +49,9 @@ data class HelperUiState(
     val isPrivacyPaused: Boolean = false,
     val isMicMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
+    val isSignalingReconnecting: Boolean = false,
+    val isPeerReconnecting: Boolean = false,
+    val isWebRtcReconnecting: Boolean = false,
     val remoteVideoTrack: VideoTrack? = null,
     val localTapFeedback: LocalTapFeedback? = null,
     val localSwipeFeedback: LocalSwipeFeedback? = null,
@@ -59,9 +63,18 @@ data class HelperUiState(
         } else {
             roomCode
         }
+
+    val isAnyReconnecting: Boolean
+        get() = isSignalingReconnecting || isPeerReconnecting || isWebRtcReconnecting
 }
 
-class HelperViewModel(application: Application) : AndroidViewModel(application) {
+class HelperViewModel(
+    application: Application,
+    private val signalingClientFactory: () -> SignalingClient
+) : AndroidViewModel(application) {
+
+    @Suppress("unused")
+    constructor(application: Application) : this(application, { SignalingClient() })
 
     private val _uiState = MutableStateFlow(HelperUiState())
     val uiState: StateFlow<HelperUiState> = _uiState.asStateFlow()
@@ -89,21 +102,47 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.value = HelperUiState(phase = HelperSessionPhase.CREATING_ROOM)
 
-        val client = SignalingClient()
+        val client = signalingClientFactory()
         signalingClient = client
 
+        var sawNonDisconnectedState = false
         signalingJobs += viewModelScope.launch {
             client.state.collect { state ->
                 when (state) {
+                    is SignalingState.Connecting,
+                    is SignalingState.WaitingForPeer,
+                    is SignalingState.Connected -> {
+                        sawNonDisconnectedState = true
+                        _uiState.update { it.copy(isSignalingReconnecting = false) }
+                    }
+                    is SignalingState.Reconnecting -> {
+                        sawNonDisconnectedState = true
+                        _uiState.update { it.copy(isSignalingReconnecting = true) }
+                    }
                     is SignalingState.Error -> {
                         _uiState.update {
                             it.copy(
                                 phase = HelperSessionPhase.ERROR,
+                                isSignalingReconnecting = false,
                                 errorMessage = state.message
                             )
                         }
                     }
-                    else -> Unit
+                    is SignalingState.Disconnected -> {
+                        val currentPhase = _uiState.value.phase
+                        if (sawNonDisconnectedState &&
+                            currentPhase != HelperSessionPhase.PEER_ENDED &&
+                            currentPhase != HelperSessionPhase.ERROR
+                        ) {
+                            _uiState.update {
+                                it.copy(
+                                    phase = HelperSessionPhase.ERROR,
+                                    isSignalingReconnecting = false,
+                                    errorMessage = getApplication<Application>().getString(R.string.error_signaling_lost)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -125,6 +164,7 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         phase = HelperSessionPhase.WAITING_FOR_PARENT,
                         roomCode = message.roomCode,
+                        isSignalingReconnecting = false,
                         errorMessage = null
                     )
                 }
@@ -134,10 +174,41 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         phase = HelperSessionPhase.CONNECTING_PEER,
+                        isSignalingReconnecting = false,
+                        isPeerReconnecting = false,
                         errorMessage = null
                     )
                 }
                 startHelperWebRtcOffer()
+            }
+
+            is SignalingMessage.RoomRejoined -> {
+                _uiState.update {
+                    it.copy(
+                        isSignalingReconnecting = false,
+                        isPeerReconnecting = !message.peerConnected
+                    )
+                }
+                if (message.peerConnected &&
+                    webRtcManager?.sessionState?.value is WebRtcSessionState.Reconnecting
+                ) {
+                    webRtcManager?.restartIce()
+                }
+            }
+
+            is SignalingMessage.PeerReconnecting -> {
+                _uiState.update { it.copy(isPeerReconnecting = true) }
+            }
+
+            is SignalingMessage.PeerReconnected -> {
+                _uiState.update { it.copy(isPeerReconnecting = false) }
+                if (webRtcManager?.sessionState?.value is WebRtcSessionState.Reconnecting) {
+                    webRtcManager?.restartIce()
+                }
+            }
+
+            is SignalingMessage.IceRestartRequested -> {
+                webRtcManager?.restartIce()
             }
 
             is SignalingMessage.Answer -> {
@@ -158,7 +229,10 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         phase = HelperSessionPhase.PEER_ENDED,
                         remoteVideoTrack = null,
-                        isPrivacyPaused = false
+                        isPrivacyPaused = false,
+                        isSignalingReconnecting = false,
+                        isPeerReconnecting = false,
+                        isWebRtcReconnecting = false
                     )
                 }
             }
@@ -167,6 +241,7 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         phase = HelperSessionPhase.ERROR,
+                        isSignalingReconnecting = false,
                         errorMessage = message.message
                     )
                 }
@@ -204,12 +279,22 @@ class HelperViewModel(application: Application) : AndroidViewModel(application) 
             manager.sessionState.collect { state ->
                 when (state) {
                     is WebRtcSessionState.Connected -> {
-                        _uiState.update { it.copy(phase = HelperSessionPhase.ACTIVE, errorMessage = null) }
+                        _uiState.update {
+                            it.copy(
+                                phase = HelperSessionPhase.ACTIVE,
+                                isWebRtcReconnecting = false,
+                                errorMessage = null
+                            )
+                        }
+                    }
+                    is WebRtcSessionState.Reconnecting -> {
+                        _uiState.update { it.copy(isWebRtcReconnecting = true) }
                     }
                     is WebRtcSessionState.Failed -> {
                         _uiState.update {
                             it.copy(
                                 phase = HelperSessionPhase.ERROR,
+                                isWebRtcReconnecting = false,
                                 errorMessage = state.reason
                             )
                         }

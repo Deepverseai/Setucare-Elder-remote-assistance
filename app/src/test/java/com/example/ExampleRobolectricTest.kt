@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
@@ -8,11 +9,19 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.prefs.OnboardingPreferences
 import com.example.service.ParentSessionCoordinator
 import com.example.service.ParentSessionPhase
+import com.example.signaling.SignalingClient
 import com.example.ui.computeNormalizedVideoTap
+import com.example.viewmodel.HelperSessionPhase
+import com.example.viewmodel.HelperViewModel
 import com.example.webrtc.DataChannelControlEvent
 import com.example.webrtc.GestureProtocol
 import com.example.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -21,7 +30,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import android.os.Looper
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -148,5 +166,103 @@ class ExampleRobolectricTest {
                 drawable.intrinsicHeight
             )
         }
+    }
+
+    @Test
+    fun `parent session coordinator surfaces error when signaling drops during capture consent`() = runBlocking(Dispatchers.Main) {
+        ParentSessionCoordinator.endSession()
+        val (server, wsUrl, serverThread) = startOneShotWsServer("""{"type":"ROOM_JOINED","roomCode":"482910"}""")
+
+        try {
+            val client = SignalingClient(
+                signalingUrl = wsUrl,
+                clientFactory = { OkHttpClient() },
+                reconnectDelaysMs = emptyList()
+            )
+            ParentSessionCoordinator.beginJoinRoom("482910", client)
+            withTimeout(3000) {
+                while (ParentSessionCoordinator.snapshot.value.phase != ParentSessionPhase.ERROR) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    delay(20L)
+                }
+            }
+            val snap = ParentSessionCoordinator.snapshot.value
+            assertEquals(ParentSessionPhase.ERROR, snap.phase)
+            assertFalse(snap.errorMessage.isNullOrBlank())
+        } finally {
+            ParentSessionCoordinator.endSession()
+            server.close()
+            serverThread.join(1000)
+        }
+    }
+
+    @Test
+    fun `helper viewmodel transitions to error instead of hanging on unexpected socket close`() = runBlocking(Dispatchers.Main) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val (server, wsUrl, serverThread) = startOneShotWsServer("""{"type":"ROOM_CREATED","roomCode":"778899"}""")
+
+        val viewModel = HelperViewModel(app) {
+            SignalingClient(
+                signalingUrl = wsUrl,
+                clientFactory = { OkHttpClient() },
+                reconnectDelaysMs = emptyList()
+            )
+        }
+        try {
+            viewModel.ensureRoomStarted()
+            withTimeout(3000) {
+                while (viewModel.uiState.value.phase != HelperSessionPhase.ERROR) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    delay(20L)
+                }
+            }
+            assertEquals(HelperSessionPhase.ERROR, viewModel.uiState.value.phase)
+            assertFalse(viewModel.uiState.value.errorMessage.isNullOrBlank())
+        } finally {
+            viewModel.endSession()
+            server.close()
+            serverThread.join(1000)
+        }
+    }
+
+    private fun startOneShotWsServer(initialMessageJson: String): Triple<ServerSocket, String, Thread> {
+        val server = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
+        val wsUrl = "ws://127.0.0.1:${server.localPort}"
+        val thread = Thread {
+            server.accept().use { sock ->
+                val input = BufferedInputStream(sock.getInputStream())
+                val out = sock.getOutputStream()
+                val header = ByteArrayOutputStream()
+                while (true) {
+                    val b = input.read()
+                    if (b == -1) return@use
+                    header.write(b)
+                    val s = header.toString(StandardCharsets.US_ASCII.name())
+                    if (s.endsWith("\r\n\r\n")) {
+                        val key = s.lines().first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }
+                            .substringAfter(":").trim()
+                        val accept = Base64.getEncoder().encodeToString(
+                            MessageDigest.getInstance("SHA-1")
+                                .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(StandardCharsets.UTF_8))
+                        )
+                        out.write(
+                            ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n")
+                                .toByteArray(StandardCharsets.US_ASCII)
+                        )
+                        out.flush()
+                        val msg = initialMessageJson.toByteArray(StandardCharsets.UTF_8)
+                        out.write(0x81)
+                        out.write(msg.size)
+                        out.write(msg)
+                        out.flush()
+                        Thread.sleep(150L)
+                        out.write(byteArrayOf(0x88.toByte(), 0x00))
+                        out.flush()
+                        break
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        return Triple(server, wsUrl, thread)
     }
 }

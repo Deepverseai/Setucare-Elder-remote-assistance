@@ -189,6 +189,10 @@ class ScreenShareService : Service() {
                 ) {
                     signalingClient?.sendIceCandidate(sdpMid, sdpMLineIndex, candidate)
                 }
+
+                override fun onIceRestartRequested() {
+                    signalingClient?.sendIceRestartRequest()
+                }
             }
         )
         webRtcManager = manager
@@ -215,15 +219,17 @@ class ScreenShareService : Service() {
                 if (isStopping.get()) return@collect
                 when (state) {
                     is WebRtcSessionState.Connected -> {
+                        ParentSessionCoordinator.updateControls(isReconnecting = false)
                         ParentSessionCoordinator.updatePhase(
                             phase = ParentSessionPhase.ACTIVE,
                             statusMessage = getString(R.string.parent_active_banner_body)
                         )
                     }
                     is WebRtcSessionState.Reconnecting -> {
+                        ParentSessionCoordinator.updateControls(isReconnecting = true)
                         ParentSessionCoordinator.updatePhase(
                             phase = ParentSessionPhase.ACTIVE,
-                            statusMessage = "Reconnecting voice & screen…"
+                            statusMessage = getString(R.string.status_reconnecting)
                         )
                     }
                     is WebRtcSessionState.Failed -> {

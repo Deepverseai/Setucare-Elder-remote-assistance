@@ -704,10 +704,10 @@ private fun ParentActiveSessionSection(
             }
 
             Text(
-                text = if (isPaused) {
-                    stringResource(R.string.parent_active_paused_body)
-                } else {
-                    stringResource(R.string.parent_active_banner_body)
+                text = when {
+                    isPaused -> stringResource(R.string.parent_active_paused_body)
+                    uiState.session.isReconnecting -> stringResource(R.string.status_reconnecting)
+                    else -> stringResource(R.string.parent_active_banner_body)
                 },
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 18.sp,

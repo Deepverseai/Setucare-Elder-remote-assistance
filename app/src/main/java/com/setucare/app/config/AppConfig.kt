@@ -22,6 +22,8 @@ object AppConfig {
      */
     const val SIGNALING_URL: String = "wss://setucare-uivu.onrender.com"
 
+    const val SIGNALING_CONNECT_TIMEOUT_SECONDS: Long = 40L
+
     private const val SIGNALING_PLACEHOLDER: String = "REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"
 
     /**
@@ -35,6 +37,27 @@ object AppConfig {
         return url.isNotBlank() &&
             !url.contains(SIGNALING_PLACEHOLDER) &&
             (url.startsWith("wss://") || url.startsWith("ws://"))
+    }
+
+    /**
+     * Derives the HTTP `/health` endpoint from a `ws://` or `wss://` [signalingUrl]
+     * for non-blocking server warm-up pings.
+     */
+    fun healthCheckUrl(signalingUrl: String = SIGNALING_URL): String? {
+        if (!isValidSignalingUrl(signalingUrl)) return null
+        val trimmed = signalingUrl.trim()
+        val httpScheme = when {
+            trimmed.startsWith("wss://") -> "https://"
+            trimmed.startsWith("ws://") -> "http://"
+            else -> return null
+        }
+        val authority = trimmed
+            .substringAfter("://")
+            .substringBefore('/')
+            .substringBefore('?')
+            .trim()
+        if (authority.isEmpty()) return null
+        return "$httpScheme$authority/health"
     }
 
     /**

@@ -28,6 +28,7 @@ data class ParentSessionSnapshot(
     val isPrivacyPaused: Boolean = false,
     val isMicMuted: Boolean = false,
     val isSpeakerOn: Boolean = true,
+    val isReconnecting: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -53,12 +54,13 @@ object ParentSessionCoordinator {
     private var serviceMessageListener: ((SignalingMessage) -> Unit)? = null
     private val bufferedEarlyMessages = mutableListOf<SignalingMessage>()
 
-    fun beginJoinRoom(roomCode: String) {
+    fun beginJoinRoom(roomCode: String, client: SignalingClient = SignalingClient()) {
         val cleaned = roomCode.filter { it.isDigit() }
         if (cleaned.length != 6) {
             _snapshot.update {
                 it.copy(
                     phase = ParentSessionPhase.ERROR,
+                    isReconnecting = false,
                     errorMessage = "Please enter all 6 digits of your family helper's code."
                 )
             }
@@ -73,34 +75,48 @@ object ParentSessionCoordinator {
             statusMessage = "Joining room $cleaned…"
         )
 
-        val client = SignalingClient()
         synchronized(lock) {
             signalingClient = client
             bufferedEarlyMessages.clear()
         }
 
+        var sawActiveSignaling = false
         stateCollectorJob = scope.launch {
             client.state.collect { state ->
                 when (state) {
+                    is SignalingState.Connecting,
+                    is SignalingState.Connected,
+                    is SignalingState.WaitingForPeer -> {
+                        sawActiveSignaling = true
+                        _snapshot.update { it.copy(isReconnecting = false) }
+                    }
+                    is SignalingState.Reconnecting -> {
+                        sawActiveSignaling = true
+                        _snapshot.update { it.copy(isReconnecting = true) }
+                    }
                     is SignalingState.Error -> {
                         _snapshot.update {
                             it.copy(
                                 phase = ParentSessionPhase.ERROR,
+                                isReconnecting = false,
                                 errorMessage = state.message
                             )
                         }
                     }
                     is SignalingState.Disconnected -> {
-                        if (_snapshot.value.phase == ParentSessionPhase.JOINING_ROOM) {
+                        val phase = _snapshot.value.phase
+                        val inSetupOrConsent = phase == ParentSessionPhase.JOINING_ROOM ||
+                            phase == ParentSessionPhase.AWAITING_CAPTURE_CONSENT
+                        if (sawActiveSignaling && inSetupOrConsent) {
                             _snapshot.update {
                                 it.copy(
                                     phase = ParentSessionPhase.ERROR,
+                                    isReconnecting = false,
                                     errorMessage = "Disconnected from signaling server. Please try again."
                                 )
                             }
                         }
                     }
-                    else -> Unit
                 }
             }
         }
@@ -113,27 +129,34 @@ object ParentSessionCoordinator {
                             it.copy(
                                 phase = ParentSessionPhase.AWAITING_CAPTURE_CONSENT,
                                 roomCode = message.roomCode,
+                                isReconnecting = false,
                                 statusMessage = "Room joined! Please tap Start Now to share your screen.",
                                 errorMessage = null
                             )
                         }
                     }
+                    is SignalingMessage.RoomRejoined -> {
+                        _snapshot.update { it.copy(isReconnecting = !message.peerConnected) }
+                        forwardOrBufferForService(message)
+                    }
+                    is SignalingMessage.PeerReconnecting -> {
+                        _snapshot.update { it.copy(isReconnecting = true) }
+                        forwardOrBufferForService(message)
+                    }
+                    is SignalingMessage.PeerReconnected -> {
+                        _snapshot.update { it.copy(isReconnecting = false) }
+                        forwardOrBufferForService(message)
+                    }
                     is SignalingMessage.Offer,
                     is SignalingMessage.IceCandidate,
                     is SignalingMessage.PeerDisconnected -> {
-                        val listener = synchronized(lock) {
-                            val currentListener = serviceMessageListener
-                            if (currentListener == null) {
-                                bufferedEarlyMessages.add(message)
-                            }
-                            currentListener
-                        }
-                        listener?.invoke(message)
+                        forwardOrBufferForService(message)
                     }
                     is SignalingMessage.Error -> {
                         _snapshot.update {
                             it.copy(
                                 phase = ParentSessionPhase.ERROR,
+                                isReconnecting = false,
                                 errorMessage = message.message
                             )
                         }
@@ -145,6 +168,17 @@ object ParentSessionCoordinator {
 
         client.connect()
         client.joinRoom(cleaned)
+    }
+
+    private fun forwardOrBufferForService(message: SignalingMessage) {
+        val listener = synchronized(lock) {
+            val currentListener = serviceMessageListener
+            if (currentListener == null) {
+                bufferedEarlyMessages.add(message)
+            }
+            currentListener
+        }
+        listener?.invoke(message)
     }
 
     fun onScreenCaptureConsentDenied(message: String) {
@@ -190,13 +224,15 @@ object ParentSessionCoordinator {
     fun updateControls(
         isPrivacyPaused: Boolean? = null,
         isMicMuted: Boolean? = null,
-        isSpeakerOn: Boolean? = null
+        isSpeakerOn: Boolean? = null,
+        isReconnecting: Boolean? = null
     ) {
         _snapshot.update {
             it.copy(
                 isPrivacyPaused = isPrivacyPaused ?: it.isPrivacyPaused,
                 isMicMuted = isMicMuted ?: it.isMicMuted,
-                isSpeakerOn = isSpeakerOn ?: it.isSpeakerOn
+                isSpeakerOn = isSpeakerOn ?: it.isSpeakerOn,
+                isReconnecting = isReconnecting ?: it.isReconnecting
             )
         }
     }

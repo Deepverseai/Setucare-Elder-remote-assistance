@@ -519,6 +519,13 @@ private fun HelperCodeGenerationScreen(
 
                         // Animated Waiting Indicator Card
                         WaitingForParentPulseCard()
+
+                        if (uiState.isSignalingReconnecting) {
+                            ReconnectingStatusBanner(
+                                text = stringResource(R.string.status_reconnecting),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
 
                     HelperSessionPhase.PEER_ENDED -> {
@@ -712,6 +719,57 @@ private fun HelperLiveGuidanceScreen(
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp)
         )
+
+        AnimatedVisibility(
+            visible = uiState.isAnyReconnecting && !uiState.isPrivacyPaused,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp, start = 20.dp, end = 20.dp)
+        ) {
+            ReconnectingStatusBanner(
+                text = stringResource(
+                    if (uiState.isPeerReconnecting) {
+                        R.string.status_peer_reconnecting
+                    } else {
+                        R.string.status_reconnecting
+                    }
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReconnectingStatusBanner(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xEB231D19),
+        border = BorderStroke(1.dp, WarmTerracotta.copy(alpha = 0.7f)),
+        shadowElevation = 6.dp,
+        modifier = modifier.testTag("reconnecting_status_banner")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+        ) {
+            CircularProgressIndicator(
+                color = WarmTerracotta,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White
+            )
+        }
     }
 }
 

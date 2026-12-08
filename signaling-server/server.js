@@ -7,8 +7,20 @@ const { WebSocket, WebSocketServer } = require('ws');
 const DEFAULT_PORT = Number(process.env.PORT) || 8080;
 const DEFAULT_HEARTBEAT_MS = 25_000;
 const DEFAULT_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+const DEFAULT_DISCONNECT_GRACE_MS = 15_000;
+const DEFAULT_MAX_PENDING_RELAYS = 32;
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 const ROOM_CODE_REGEX = /^\d{6}$/;
+
+function extractClientId(msg) {
+  if (!msg || typeof msg.clientId !== 'string') return null;
+  const trimmed = msg.clientId.trim();
+  return trimmed.length > 0 && trimmed.length <= 128 ? trimmed : null;
+}
+
+function otherRole(role) {
+  return role === 'helper' ? 'parent' : 'helper';
+}
 
 function sendJson(ws, payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -38,8 +50,22 @@ function createSignalingServer(options = {}) {
   const heartbeatIntervalMs =
     options.heartbeatIntervalMs !== undefined ? options.heartbeatIntervalMs : DEFAULT_HEARTBEAT_MS;
   const roomTtlMs = options.roomTtlMs !== undefined ? options.roomTtlMs : DEFAULT_ROOM_TTL_MS;
+  const disconnectGraceMs =
+    options.disconnectGraceMs !== undefined ? options.disconnectGraceMs : DEFAULT_DISCONNECT_GRACE_MS;
+  const maxPendingRelays =
+    options.maxPendingRelays !== undefined ? options.maxPendingRelays : DEFAULT_MAX_PENDING_RELAYS;
 
-  /** @type {Map<string, { code: string, helper: WebSocket, parent: WebSocket | null, createdAt: number }>} */
+  /**
+   * @type {Map<string, {
+   *   code: string,
+   *   helper: WebSocket | null,
+   *   parent: WebSocket | null,
+   *   clientIds: { helper: string | null, parent: string | null },
+   *   graceTimers: { helper: NodeJS.Timeout | null, parent: NodeJS.Timeout | null },
+   *   pending: { helper: object[], parent: object[] },
+   *   createdAt: number
+   * }>}
+   */
   const rooms = new Map();
   /** @type {Map<WebSocket, { roomCode: string, role: 'helper' | 'parent' }>} */
   const clientMeta = new Map();
@@ -67,29 +93,107 @@ function createSignalingServer(options = {}) {
     maxPayload: MAX_PAYLOAD_BYTES
   });
 
-  function leaveCurrentRoom(ws) {
+  function clearRoomTimers(room) {
+    for (const role of ['helper', 'parent']) {
+      if (room.graceTimers[role]) {
+        clearTimeout(room.graceTimers[role]);
+        room.graceTimers[role] = null;
+      }
+    }
+  }
+
+  function destroyRoom(roomCode, notifyRemainingPeer = true) {
+    const room = rooms.get(roomCode);
+    if (!room) return;
+    clearRoomTimers(room);
+    rooms.delete(roomCode);
+
+    for (const role of ['helper', 'parent']) {
+      const peer = room[role];
+      room[role] = null;
+      if (peer) {
+        clientMeta.delete(peer);
+        if (notifyRemainingPeer) {
+          sendJson(peer, { type: 'PEER_DISCONNECTED' });
+        }
+      }
+    }
+  }
+
+  function forceLeaveRoom(ws) {
     const info = clientMeta.get(ws);
     if (!info) return;
     clientMeta.delete(ws);
 
     const room = rooms.get(info.roomCode);
     if (!room) return;
-    rooms.delete(info.roomCode);
-
-    const peer = info.role === 'helper' ? room.parent : room.helper;
-    if (peer) {
-      clientMeta.delete(peer);
-      sendJson(peer, { type: 'PEER_DISCONNECTED' });
+    if (room[info.role] === ws) {
+      room[info.role] = null;
+      destroyRoom(info.roomCode, true);
     }
   }
 
-  function handleCreateRoom(ws) {
-    leaveCurrentRoom(ws);
+  function handleUnexpectedDisconnect(ws) {
+    const info = clientMeta.get(ws);
+    if (!info) return;
+    clientMeta.delete(ws);
+
+    const room = rooms.get(info.roomCode);
+    if (!room || room[info.role] !== ws) return;
+
+    room[info.role] = null;
+    const clientId = room.clientIds[info.role];
+    if (!clientId || disconnectGraceMs <= 0) {
+      destroyRoom(info.roomCode, true);
+      return;
+    }
+
+    const peerRole = otherRole(info.role);
+    const peer = room[peerRole];
+    if (peer && peer.readyState === WebSocket.OPEN) {
+      sendJson(peer, { type: 'PEER_RECONNECTING' });
+    }
+
+    if (room.graceTimers[info.role]) {
+      clearTimeout(room.graceTimers[info.role]);
+    }
+    room.graceTimers[info.role] = setTimeout(() => {
+      room.graceTimers[info.role] = null;
+      if (rooms.get(info.roomCode) === room && room[info.role] === null) {
+        destroyRoom(info.roomCode, true);
+      }
+    }, disconnectGraceMs);
+    room.graceTimers[info.role].unref();
+  }
+
+  function deliverOrQueue(room, targetRole, payload) {
+    const target = room[targetRole];
+    if (target && target.readyState === WebSocket.OPEN) {
+      sendJson(target, payload);
+      return true;
+    }
+    if (room.graceTimers[targetRole] !== null) {
+      const queue = room.pending[targetRole];
+      if (queue.length >= maxPendingRelays) {
+        queue.shift();
+      }
+      queue.push(payload);
+      return true;
+    }
+    return false;
+  }
+
+  function handleCreateRoom(ws, msg) {
+    forceLeaveRoom(ws);
     const roomCode = generateUniqueRoomCode(rooms);
+    const clientId = extractClientId(msg);
     rooms.set(roomCode, {
       code: roomCode,
       helper: ws,
       parent: null,
+      clientIds: { helper: clientId, parent: null },
+      graceTimers: { helper: null, parent: null },
+      pending: { helper: [], parent: [] },
       createdAt: Date.now()
     });
     clientMeta.set(ws, { roomCode, role: 'helper' });
@@ -104,23 +208,83 @@ function createSignalingServer(options = {}) {
     }
 
     const room = rooms.get(rawCode);
-    if (!room || room.helper.readyState !== WebSocket.OPEN) {
-      if (room) rooms.delete(rawCode);
+    const helperAlive = Boolean(
+      room &&
+        ((room.helper && room.helper.readyState === WebSocket.OPEN) ||
+          room.graceTimers.helper !== null)
+    );
+    if (!room || !helperAlive) {
+      if (room) destroyRoom(rawCode, false);
       sendError(ws, 'Room not found. Please check the 6-digit code and try again.');
       return;
     }
 
-    if (room.helper === ws || (room.parent && room.parent.readyState === WebSocket.OPEN)) {
+    const parentOccupied = Boolean(
+      (room.parent && room.parent.readyState === WebSocket.OPEN) || room.graceTimers.parent !== null
+    );
+    if (room.helper === ws || parentOccupied) {
       sendError(ws, 'This help room is already full.');
       return;
     }
 
-    leaveCurrentRoom(ws);
+    forceLeaveRoom(ws);
     room.parent = ws;
+    room.clientIds.parent = extractClientId(msg);
     clientMeta.set(ws, { roomCode: rawCode, role: 'parent' });
 
     sendJson(ws, { type: 'ROOM_JOINED', roomCode: rawCode });
-    sendJson(room.helper, { type: 'PEER_JOINED', roomCode: rawCode });
+    deliverOrQueue(room, 'helper', { type: 'PEER_JOINED', roomCode: rawCode });
+  }
+
+  function handleRejoinRoom(ws, msg) {
+    const rawCode = typeof msg.roomCode === 'string' ? msg.roomCode.trim() : '';
+    const role = msg.role === 'helper' || msg.role === 'parent' ? msg.role : null;
+    const clientId = extractClientId(msg);
+    if (!ROOM_CODE_REGEX.test(rawCode) || !role || !clientId) {
+      sendError(ws, 'Invalid rejoin request.');
+      return;
+    }
+
+    const room = rooms.get(rawCode);
+    if (!room || room.clientIds[role] !== clientId) {
+      sendError(ws, 'Help room expired or could not be rejoined.');
+      return;
+    }
+
+    const existingInfo = clientMeta.get(ws);
+    if (existingInfo && existingInfo.roomCode !== rawCode) {
+      forceLeaveRoom(ws);
+    }
+
+    if (room.graceTimers[role]) {
+      clearTimeout(room.graceTimers[role]);
+      room.graceTimers[role] = null;
+    }
+
+    const previousSocket = room[role];
+    room[role] = ws;
+    clientMeta.set(ws, { roomCode: rawCode, role });
+    if (previousSocket && previousSocket !== ws) {
+      clientMeta.delete(previousSocket);
+      try {
+        previousSocket.close(1000, 'Replaced by rejoined connection');
+      } catch {
+        // Ignore stale close failures
+      }
+    }
+
+    const peerRole = otherRole(role);
+    const peer = room[peerRole];
+    const peerConnected = Boolean(peer && peer.readyState === WebSocket.OPEN);
+
+    sendJson(ws, { type: 'ROOM_REJOINED', roomCode: rawCode, peerConnected });
+    const queued = room.pending[role].splice(0);
+    for (const payload of queued) {
+      sendJson(ws, payload);
+    }
+    if (peerConnected) {
+      sendJson(peer, { type: 'PEER_RECONNECTED', roomCode: rawCode });
+    }
   }
 
   function relayToPeer(ws, buildPayload) {
@@ -137,13 +301,11 @@ function createSignalingServer(options = {}) {
       return;
     }
 
-    const peer = info.role === 'helper' ? room.parent : room.helper;
-    if (!peer || peer.readyState !== WebSocket.OPEN) {
+    const peerRole = otherRole(info.role);
+    const delivered = deliverOrQueue(room, peerRole, buildPayload());
+    if (!delivered) {
       sendError(ws, 'The other participant is not connected.');
-      return;
     }
-
-    sendJson(peer, buildPayload());
   }
 
   function handleMessage(ws, rawData) {
@@ -162,11 +324,23 @@ function createSignalingServer(options = {}) {
 
     switch (msg.type) {
       case 'CREATE_ROOM':
-        handleCreateRoom(ws);
+        handleCreateRoom(ws, msg);
         break;
 
       case 'JOIN_ROOM':
         handleJoinRoom(ws, msg);
+        break;
+
+      case 'REJOIN_ROOM':
+        handleRejoinRoom(ws, msg);
+        break;
+
+      case 'LEAVE_ROOM':
+        forceLeaveRoom(ws);
+        break;
+
+      case 'ICE_RESTART_REQUEST':
+        relayToPeer(ws, () => ({ type: 'ICE_RESTART_REQUEST' }));
         break;
 
       case 'OFFER':
@@ -219,12 +393,12 @@ function createSignalingServer(options = {}) {
     });
 
     ws.on('close', () => {
-      leaveCurrentRoom(ws);
+      handleUnexpectedDisconnect(ws);
     });
 
     ws.on('error', (err) => {
       console.error('[Signaling] WebSocket error:', err.message);
-      leaveCurrentRoom(ws);
+      handleUnexpectedDisconnect(ws);
     });
   });
 
@@ -233,12 +407,12 @@ function createSignalingServer(options = {}) {
     heartbeatTimer = setInterval(() => {
       const now = Date.now();
       for (const [code, room] of rooms.entries()) {
-        if (now - room.createdAt > roomTtlMs && !room.parent) {
-          rooms.delete(code);
-          if (room.helper.readyState === WebSocket.OPEN) {
-            clientMeta.delete(room.helper);
-            sendError(room.helper, 'Room expired due to inactivity. Please create a new code.');
-            room.helper.close(1000, 'Room expired');
+        if (now - room.createdAt > roomTtlMs && !room.parent && !room.graceTimers.parent) {
+          const helper = room.helper;
+          destroyRoom(code, false);
+          if (helper && helper.readyState === WebSocket.OPEN) {
+            sendError(helper, 'Room expired due to inactivity. Please create a new code.');
+            helper.close(1000, 'Room expired');
           }
         }
       }
@@ -260,6 +434,11 @@ function createSignalingServer(options = {}) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
     }
+    for (const room of rooms.values()) {
+      clearRoomTimers(room);
+    }
+    rooms.clear();
+    clientMeta.clear();
     for (const client of wss.clients) {
       client.terminate();
     }

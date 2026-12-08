@@ -12,6 +12,8 @@
     <string name="home_helper_badge">Helper Mode</string>
     <string name="home_helper_subtitle">View screen, talk &amp; guide with taps</string>
     <string name="home_signaling_ready">Signaling server configured</string>
+    <string name="home_signaling_waking">Waking up help server…</string>
+    <string name="home_signaling_live_ready">Help server awake &amp; ready</string>
     <string name="home_signaling_placeholder_title">Server URL Not Set Yet</string>
     <string name="home_signaling_placeholder_body">Edit SIGNALING_URL in AppConfig.kt before connecting two phones.</string>
 
@@ -22,6 +24,9 @@
     <string name="action_open_settings">Open Settings</string>
     <string name="status_ready">Ready</string>
     <string name="status_needed">Needed</string>
+    <string name="status_reconnecting">Connection blinked — reconnecting…</string>
+    <string name="status_peer_reconnecting">Waiting for family member to reconnect…</string>
+    <string name="error_signaling_lost">Lost connection to help server. Please tap Try Again.</string>
 
     <!-- Parent Mode -->
     <string name="parent_screen_title">Get Help</string>

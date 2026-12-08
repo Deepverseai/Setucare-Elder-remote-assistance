@@ -8,6 +8,7 @@ import com.example.ui.computeNormalizedVideoTap
 import com.setucare.app.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,6 +20,21 @@ class ExampleUnitTest {
         assertFalse(AppConfig.isValidSignalingUrl("wss://REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"))
         assertFalse(AppConfig.isValidSignalingUrl("https://setucare-uivu.onrender.com"))
         assertEquals("SetuCare", AppConfig.APP_DISPLAY_NAME)
+    }
+
+    @Test
+    fun `healthCheckUrl converts ws and wss endpoints to http health urls`() {
+        assertEquals(
+            "https://setucare-uivu.onrender.com/health",
+            AppConfig.healthCheckUrl("wss://setucare-uivu.onrender.com")
+        )
+        assertEquals(
+            "http://10.0.2.2:8080/health",
+            AppConfig.healthCheckUrl("ws://10.0.2.2:8080/signaling")
+        )
+        assertNull(AppConfig.healthCheckUrl("wss://REPLACE_WITH_YOUR_SIGNALING_SERVER_URL"))
+        assertNull(AppConfig.healthCheckUrl("https://setucare-uivu.onrender.com"))
+        assertNull(AppConfig.healthCheckUrl(""))
     }
 
     @Test

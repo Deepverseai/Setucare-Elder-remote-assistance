@@ -7,8 +7,8 @@ const WebSocket = require('ws');
 
 const { createSignalingServer } = require('../server');
 
-async function startTestServer() {
-  const instance = createSignalingServer({ heartbeatIntervalMs: 0 });
+async function startTestServer(options = {}) {
+  const instance = createSignalingServer({ heartbeatIntervalMs: 0, ...options });
   await new Promise((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
   const address = instance.server.address();
   const baseUrl = `http://127.0.0.1:${address.port}`;
@@ -248,4 +248,220 @@ test('malformed JSON and unknown message types return ERROR without crashing', a
   client.sendJson({ type: 'UNKNOWN_EVENT' });
   const unknownErr = await client.nextMessage();
   assert.equal(unknownErr.type, 'ERROR');
+});
+
+test('LEAVE_ROOM notifies paired peer with PEER_DISCONNECTED immediately even with clientId', async (t) => {
+  const srv = await startTestServer({ disconnectGraceMs: 5000 });
+  t.after(() => srv.close());
+
+  const helper = await connectClient(srv.wsUrl);
+  const parent = await connectClient(srv.wsUrl);
+  t.after(async () => {
+    await closeClient(helper);
+    await closeClient(parent);
+  });
+
+  helper.sendJson({ type: 'CREATE_ROOM', clientId: 'helper-1' });
+  const { roomCode } = await helper.nextMessage();
+
+  parent.sendJson({ type: 'JOIN_ROOM', roomCode, clientId: 'parent-1' });
+  await parent.nextMessage();
+  await helper.nextMessage();
+
+  parent.sendJson({ type: 'LEAVE_ROOM' });
+  const notice = await helper.nextMessage(500);
+  assert.deepEqual(notice, { type: 'PEER_DISCONNECTED' });
+
+  const health = await httpGet(`${srv.baseUrl}/health`);
+  assert.equal(JSON.parse(health.body).rooms, 0);
+});
+
+test('unexpected disconnect with clientId holds room during grace period, buffers relays, and resumes on REJOIN_ROOM', async (t) => {
+  const srv = await startTestServer({ disconnectGraceMs: 1000 });
+  t.after(() => srv.close());
+
+  const helper = await connectClient(srv.wsUrl);
+  const parent = await connectClient(srv.wsUrl);
+  let parentRejoined = null;
+  t.after(async () => {
+    await closeClient(helper);
+    await closeClient(parent);
+    await closeClient(parentRejoined);
+  });
+
+  helper.sendJson({ type: 'CREATE_ROOM', clientId: 'helper-1' });
+  const { roomCode } = await helper.nextMessage();
+
+  parent.sendJson({ type: 'JOIN_ROOM', roomCode, clientId: 'parent-1' });
+  await parent.nextMessage();
+  await helper.nextMessage();
+
+  // Unexpected socket drop without LEAVE_ROOM
+  await closeClient(parent);
+  const reconnectingNotice = await helper.nextMessage();
+  assert.deepEqual(reconnectingNotice, { type: 'PEER_RECONNECTING' });
+
+  // Relays sent while parent is in grace period should buffer instead of returning ERROR
+  helper.sendJson({ type: 'OFFER', sdp: 'v=0 buffered-offer' });
+  helper.sendJson({
+    type: 'ICE_CANDIDATE',
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    candidate: 'candidate:1 1 UDP 1 192.0.2.2 1234 typ host'
+  });
+
+  parentRejoined = await connectClient(srv.wsUrl);
+  parentRejoined.sendJson({
+    type: 'REJOIN_ROOM',
+    roomCode,
+    role: 'parent',
+    clientId: 'parent-1'
+  });
+
+  const rejoined = await parentRejoined.nextMessage();
+  assert.deepEqual(rejoined, { type: 'ROOM_REJOINED', roomCode, peerConnected: true });
+
+  const flushedOffer = await parentRejoined.nextMessage();
+  assert.deepEqual(flushedOffer, { type: 'OFFER', sdp: 'v=0 buffered-offer' });
+
+  const flushedIce = await parentRejoined.nextMessage();
+  assert.deepEqual(flushedIce, {
+    type: 'ICE_CANDIDATE',
+    sdpMid: '0',
+    sdpMLineIndex: 0,
+    candidate: 'candidate:1 1 UDP 1 192.0.2.2 1234 typ host'
+  });
+
+  const peerReconnected = await helper.nextMessage();
+  assert.deepEqual(peerReconnected, { type: 'PEER_RECONNECTED', roomCode });
+});
+
+test('lone helper with clientId retains 6-digit room across grace window and resumes on REJOIN_ROOM', async (t) => {
+  const srv = await startTestServer({ disconnectGraceMs: 1000 });
+  t.after(() => srv.close());
+
+  const helper = await connectClient(srv.wsUrl);
+  let helperRejoined = null;
+  let parent = null;
+  t.after(async () => {
+    await closeClient(helper);
+    await closeClient(helperRejoined);
+    await closeClient(parent);
+  });
+
+  helper.sendJson({ type: 'CREATE_ROOM', clientId: 'helper-solo' });
+  const { roomCode } = await helper.nextMessage();
+
+  await closeClient(helper);
+
+  helperRejoined = await connectClient(srv.wsUrl);
+  helperRejoined.sendJson({
+    type: 'REJOIN_ROOM',
+    roomCode,
+    role: 'helper',
+    clientId: 'helper-solo'
+  });
+  const rejoined = await helperRejoined.nextMessage();
+  assert.deepEqual(rejoined, { type: 'ROOM_REJOINED', roomCode, peerConnected: false });
+
+  parent = await connectClient(srv.wsUrl);
+  parent.sendJson({ type: 'JOIN_ROOM', roomCode, clientId: 'parent-new' });
+  assert.deepEqual(await parent.nextMessage(), { type: 'ROOM_JOINED', roomCode });
+  assert.deepEqual(await helperRejoined.nextMessage(), { type: 'PEER_JOINED', roomCode });
+});
+
+test('expired grace period emits PEER_DISCONNECTED and deletes room', async (t) => {
+  const srv = await startTestServer({ disconnectGraceMs: 120 });
+  t.after(() => srv.close());
+
+  const helper = await connectClient(srv.wsUrl);
+  const parent = await connectClient(srv.wsUrl);
+  t.after(async () => {
+    await closeClient(helper);
+    await closeClient(parent);
+  });
+
+  helper.sendJson({ type: 'CREATE_ROOM', clientId: 'helper-exp' });
+  const { roomCode } = await helper.nextMessage();
+
+  parent.sendJson({ type: 'JOIN_ROOM', roomCode, clientId: 'parent-exp' });
+  await parent.nextMessage();
+  await helper.nextMessage();
+
+  await closeClient(parent);
+  assert.deepEqual(await helper.nextMessage(), { type: 'PEER_RECONNECTING' });
+  assert.deepEqual(await helper.nextMessage(1000), { type: 'PEER_DISCONNECTED' });
+
+  const health = await httpGet(`${srv.baseUrl}/health`);
+  assert.equal(JSON.parse(health.body).rooms, 0);
+});
+
+test('REJOIN_ROOM rejects mismatched clientId without disturbing active room', async (t) => {
+  const srv = await startTestServer({ disconnectGraceMs: 1000 });
+  t.after(() => srv.close());
+
+  const helper = await connectClient(srv.wsUrl);
+  const parent = await connectClient(srv.wsUrl);
+  const intruder = await connectClient(srv.wsUrl);
+  t.after(async () => {
+    await closeClient(helper);
+    await closeClient(parent);
+    await closeClient(intruder);
+  });
+
+  helper.sendJson({ type: 'CREATE_ROOM', clientId: 'helper-auth' });
+  const { roomCode } = await helper.nextMessage();
+
+  parent.sendJson({ type: 'JOIN_ROOM', roomCode, clientId: 'parent-auth' });
+  await parent.nextMessage();
+  await helper.nextMessage();
+
+  await closeClient(parent);
+  assert.deepEqual(await helper.nextMessage(), { type: 'PEER_RECONNECTING' });
+
+  intruder.sendJson({
+    type: 'REJOIN_ROOM',
+    roomCode,
+    role: 'parent',
+    clientId: 'wrong-secret'
+  });
+  const err = await intruder.nextMessage();
+  assert.equal(err.type, 'ERROR');
+});
+
+test('ICE_RESTART_REQUEST relays to paired peer and queues when peer is in grace period', async (t) => {
+  const srv = await startTestServer({ disconnectGraceMs: 1000 });
+  t.after(() => srv.close());
+
+  const helper = await connectClient(srv.wsUrl);
+  const parent = await connectClient(srv.wsUrl);
+  let helperRejoined = null;
+  t.after(async () => {
+    await closeClient(helper);
+    await closeClient(parent);
+    await closeClient(helperRejoined);
+  });
+
+  helper.sendJson({ type: 'CREATE_ROOM', clientId: 'helper-ice' });
+  const { roomCode } = await helper.nextMessage();
+
+  parent.sendJson({ type: 'JOIN_ROOM', roomCode, clientId: 'parent-ice' });
+  await parent.nextMessage();
+  await helper.nextMessage();
+
+  parent.sendJson({ type: 'ICE_RESTART_REQUEST' });
+  assert.deepEqual(await helper.nextMessage(), { type: 'ICE_RESTART_REQUEST' });
+
+  await closeClient(helper);
+  assert.deepEqual(await parent.nextMessage(), { type: 'PEER_RECONNECTING' });
+
+  parent.sendJson({ type: 'ICE_RESTART_REQUEST' });
+  helperRejoined = await connectClient(srv.wsUrl);
+  helperRejoined.sendJson({ type: 'REJOIN_ROOM', roomCode, role: 'helper', clientId: 'helper-ice' });
+  assert.deepEqual(await helperRejoined.nextMessage(), {
+    type: 'ROOM_REJOINED',
+    roomCode,
+    peerConnected: true
+  });
+  assert.deepEqual(await helperRejoined.nextMessage(), { type: 'ICE_RESTART_REQUEST' });
 });

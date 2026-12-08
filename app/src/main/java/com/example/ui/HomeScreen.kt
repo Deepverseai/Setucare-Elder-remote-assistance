@@ -30,12 +30,15 @@ import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.signaling.ServerWarmupState
+import com.example.signaling.SignalingPrewarmer
 import com.setucare.app.config.AppConfig
 
 @Composable
@@ -63,6 +69,13 @@ fun HomeScreen(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isSignalingConfigured = AppConfig.isSignalingConfigured
+    val warmupState by SignalingPrewarmer.shared.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(isSignalingConfigured) {
+        if (isSignalingConfigured) {
+            SignalingPrewarmer.shared.warmUp()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -220,14 +233,28 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                tint = colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            if (warmupState == ServerWarmupState.WAKING) {
+                                CircularProgressIndicator(
+                                    color = colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Text(
-                                text = stringResource(R.string.home_signaling_ready),
+                                text = stringResource(
+                                    when (warmupState) {
+                                        ServerWarmupState.WAKING -> R.string.home_signaling_waking
+                                        ServerWarmupState.READY -> R.string.home_signaling_live_ready
+                                        else -> R.string.home_signaling_ready
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colorScheme.onPrimaryContainer
                             )
