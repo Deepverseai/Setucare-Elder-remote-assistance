@@ -65,15 +65,20 @@ import com.setucare.app.config.AppConfig
 fun HomeScreen(
     onSelectParentMode: () -> Unit,
     onSelectHelperMode: () -> Unit,
-    onOpenGuide: () -> Unit = {}
+    onOpenGuide: () -> Unit = {},
+    prewarmer: SignalingPrewarmer? = SignalingPrewarmer.shared
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isSignalingConfigured = AppConfig.isSignalingConfigured
-    val warmupState by SignalingPrewarmer.shared.state.collectAsStateWithLifecycle()
+    val warmupState = if (prewarmer != null) {
+        prewarmer.state.collectAsStateWithLifecycle().value
+    } else {
+        ServerWarmupState.IDLE
+    }
 
-    LaunchedEffect(isSignalingConfigured) {
-        if (isSignalingConfigured) {
-            SignalingPrewarmer.shared.warmUp()
+    LaunchedEffect(isSignalingConfigured, prewarmer) {
+        if (isSignalingConfigured && prewarmer != null) {
+            prewarmer.warmUp()
         }
     }
 
