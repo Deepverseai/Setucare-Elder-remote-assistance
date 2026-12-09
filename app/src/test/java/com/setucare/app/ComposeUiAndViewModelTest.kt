@@ -2,12 +2,14 @@ package com.setucare.app
 
 import android.app.Activity
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.setucare.app.service.ParentSessionCoordinator
 import com.setucare.app.service.ParentSessionPhase
@@ -22,10 +24,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w412dp-h915dp")
 class ComposeUiAndViewModelTest {
 
     @get:Rule
@@ -53,9 +56,9 @@ class ComposeUiAndViewModelTest {
             .assertIsDisplayed()
             .assertTextEquals("Helping Loved Ones, From Anywhere.")
 
-        composeTestRule.onNodeWithTag("home_parent_mode_card").performClick()
-        composeTestRule.onNodeWithTag("home_helper_mode_card").performClick()
-        composeTestRule.onNodeWithTag("home_guide_button").performClick()
+        composeTestRule.onNodeWithTag("home_parent_mode_card").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home_helper_mode_card").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home_guide_button").performScrollTo().performClick()
 
         assertEquals(1, parentClicks)
         assertEquals(1, helperClicks)
@@ -86,8 +89,10 @@ class ComposeUiAndViewModelTest {
         }
 
         composeTestRule.onNodeWithTag("onboarding_primary_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(600L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("onboarding_primary_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(600L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Got It").assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_primary_button").performClick()
@@ -111,6 +116,7 @@ class ComposeUiAndViewModelTest {
         assertEquals("", vm.uiState.value.roomCodeInput)
 
         vm.onScreenCaptureConsentResult(context, Activity.RESULT_CANCELED, null)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(ParentSessionPhase.ERROR, vm.uiState.value.session.phase)
         assertEquals(
             context.getString(R.string.parent_projection_denied),
@@ -118,6 +124,7 @@ class ComposeUiAndViewModelTest {
         )
 
         vm.dismissError()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(ParentSessionPhase.IDLE, vm.uiState.value.session.phase)
         ParentSessionCoordinator.endSession()
     }

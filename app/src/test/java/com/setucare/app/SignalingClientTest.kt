@@ -3,6 +3,7 @@ package com.setucare.app
 import com.setucare.app.signaling.SignalingClient
 import com.setucare.app.signaling.SignalingMessage
 import com.setucare.app.signaling.SignalingState
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -93,7 +94,7 @@ class SignalingClientTest {
             client.state.first { it == SignalingState.WaitingForPeer("654321") }
         }
 
-        val reconnectingDeferred = async {
+        val reconnectingDeferred = async(start = CoroutineStart.UNDISPATCHED) {
             withTimeout(3000) {
                 client.state.first { it is SignalingState.Reconnecting }
             }
@@ -109,7 +110,7 @@ class SignalingClientTest {
         assertEquals("helper", rejoinMsg.getString("role"))
         assertEquals(clientId, rejoinMsg.getString("clientId"))
 
-        val rejoinedDeferred = async {
+        val rejoinedDeferred = async(start = CoroutineStart.UNDISPATCHED) {
             withTimeout(3000) {
                 client.messages.first { it is SignalingMessage.RoomRejoined }
             }
@@ -168,7 +169,7 @@ class SignalingClientTest {
         val sent = JSONObject(server.awaitMessage())
         assertEquals("ICE_RESTART_REQUEST", sent.getString("type"))
 
-        val incomingDeferred = async {
+        val incomingDeferred = async(start = CoroutineStart.UNDISPATCHED) {
             withTimeout(3000) {
                 client.messages.first { it == SignalingMessage.IceRestartRequested }
             }
