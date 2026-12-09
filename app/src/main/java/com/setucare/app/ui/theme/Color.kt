@@ -2,7 +2,7 @@ package com.setucare.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Elderly-First Natural, Calm, High-Contrast Palette
+// Light palette
 val DeepSageGreen = Color(0xFF2E6F40)
 val DeepSageDark = Color(0xFF1F4F2D)
 val SoftSageContainer = Color(0xFFE3F0E6)
@@ -28,7 +28,7 @@ val OnCrimsonContainer = Color(0xFF691212)
 val AmberWarning = Color(0xFF9A5B00)
 val AmberWarningContainer = Color(0xFFFFF4DF)
 
-// Dark mode high-contrast counterparts
+// Dark palette
 val DarkSagePrimary = Color(0xFF8CD69E)
 val DarkOnSagePrimary = Color(0xFF0A3918)
 val DarkSageContainer = Color(0xFF1B4F29)

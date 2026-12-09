@@ -15,10 +15,8 @@ import com.setucare.app.ui.HelperScreen
 import com.setucare.app.ui.HomeScreen
 import com.setucare.app.ui.OnboardingScreen
 import com.setucare.app.ui.ParentScreen
-import com.setucare.app.ui.SplashScreen
 import com.setucare.app.ui.theme.SetuCareTheme
 
-const val ROUTE_SPLASH = "splash"
 const val ROUTE_ONBOARDING = "onboarding"
 const val ROUTE_GUIDE = "guide"
 const val ROUTE_HOME = "home"
@@ -42,26 +40,14 @@ fun SetuCareAppNavHost() {
     val navController = rememberNavController()
     val context = LocalContext.current
     val onboardingPrefs = remember(context) { OnboardingPreferences(context) }
+    val startDestination = remember(onboardingPrefs) {
+        if (onboardingPrefs.isOnboardingCompleted()) ROUTE_HOME else ROUTE_ONBOARDING
+    }
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_SPLASH
+        startDestination = startDestination
     ) {
-        composable(route = ROUTE_SPLASH) {
-            SplashScreen(
-                onFinished = {
-                    val destination = if (onboardingPrefs.isOnboardingCompleted()) {
-                        ROUTE_HOME
-                    } else {
-                        ROUTE_ONBOARDING
-                    }
-                    navController.navigate(destination) {
-                        popUpTo(ROUTE_SPLASH) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            )
-        }
         composable(route = ROUTE_ONBOARDING) {
             OnboardingScreen(
                 isReplay = false,

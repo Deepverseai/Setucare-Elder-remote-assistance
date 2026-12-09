@@ -7,7 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class ExampleInstrumentedTest {
+class SetuCareAppInstrumentedTest {
     @Test
     fun appContextUsesSetuCarePackageAndStrings() {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext

@@ -2,7 +2,6 @@ package com.setucare.app
 
 import android.app.Activity
 import android.content.Context
-import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,7 +13,6 @@ import com.setucare.app.service.ParentSessionCoordinator
 import com.setucare.app.service.ParentSessionPhase
 import com.setucare.app.ui.HomeScreen
 import com.setucare.app.ui.OnboardingScreen
-import com.setucare.app.ui.SplashScreen
 import com.setucare.app.ui.theme.SetuCareTheme
 import com.setucare.app.viewmodel.ParentViewModel
 import org.junit.Assert.assertEquals
@@ -24,9 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -34,26 +30,6 @@ class ComposeUiAndViewModelTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
-
-    @Test
-    fun `splash screen shows brand tagline and invokes onFinished once`() {
-        var finishedCalls = 0
-        composeTestRule.setContent {
-            SetuCareTheme {
-                SplashScreen(onFinished = { finishedCalls += 1 })
-            }
-        }
-
-        composeTestRule.onNodeWithTag("splash_brand_logo").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("splash_tagline_text")
-            .assertIsDisplayed()
-            .assertTextEquals("Helping Loved Ones, From Anywhere.")
-
-        composeTestRule.mainClock.advanceTimeBy(1500L)
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500L, TimeUnit.MILLISECONDS)
-        composeTestRule.waitForIdle()
-        assertEquals(1, finishedCalls)
-    }
 
     @Test
     fun `home screen renders mode cards guide button and fires click callbacks`() {
@@ -76,7 +52,6 @@ class ComposeUiAndViewModelTest {
         composeTestRule.onNodeWithTag("home_tagline_text")
             .assertIsDisplayed()
             .assertTextEquals("Helping Loved Ones, From Anywhere.")
-        composeTestRule.onNodeWithTag("signaling_status_ready_chip").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("home_parent_mode_card").performClick()
         composeTestRule.onNodeWithTag("home_helper_mode_card").performClick()

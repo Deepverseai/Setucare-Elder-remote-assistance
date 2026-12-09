@@ -419,7 +419,7 @@ private fun HelperCodeGenerationScreen(
                     }
 
                     HelperSessionPhase.WAITING_FOR_PARENT -> {
-                        // Oversized Pairing Code Card
+                        // Large pairing code card
                         Card(
                             shape = RoundedCornerShape(24.dp),
                             colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
@@ -518,7 +518,7 @@ private fun HelperCodeGenerationScreen(
                             }
                         }
 
-                        // Animated Waiting Indicator Card
+                        // Animated waiting status card
                         WaitingForParentPulseCard()
 
                         if (uiState.isSignalingReconnecting) {
@@ -687,7 +687,7 @@ private fun HelperLiveGuidanceScreen(
             .fillMaxSize()
             .background(Color(0xFF0E1110))
     ) {
-        // Full-screen aspect-fitted video canvas with zero permanent chrome overlapping the frame
+        // Full-screen aspect-fitted remote display canvas
         HelperLiveVideoCanvas(
             uiState = uiState,
             eglBaseContext = eglBaseContext,
@@ -1052,7 +1052,7 @@ private fun HelperLiveVideoCanvas(
             }
         }
 
-        // Local tap & swipe confirmation indicators on Helper's screen
+        // Local tap and swipe visual feedback indicators
         LocalTapConfirmationRipple(
             tapFeedback = uiState.localTapFeedback,
             onFinished = onTapFeedbackDone
@@ -1064,7 +1064,7 @@ private fun HelperLiveVideoCanvas(
             onFinished = onSwipeFeedbackDone
         )
 
-        // Privacy Paused Overlay Banner
+        // Banner shown when screen sharing is paused by Parent
         AnimatedVisibility(
             visible = uiState.isPrivacyPaused,
             enter = fadeIn(tween(200)),

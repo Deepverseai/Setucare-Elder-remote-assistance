@@ -44,7 +44,7 @@ import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
-class ExampleRobolectricTest {
+class SessionAndPreferencesTest {
 
     @Test
     fun `app name matches SetuCare config`() {
@@ -154,6 +154,7 @@ class ExampleRobolectricTest {
         val drawableIds = listOf(
             R.drawable.ic_brand_logo,
             R.drawable.ic_splash_logo,
+            R.drawable.launch_screen,
             R.drawable.ic_launcher_foreground,
             R.drawable.ic_launcher_monochrome
         )

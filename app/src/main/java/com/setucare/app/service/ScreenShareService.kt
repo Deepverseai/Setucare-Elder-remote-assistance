@@ -77,8 +77,7 @@ class ScreenShareService : Service() {
                     intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
                 }
 
-                // Step 1 (Android 14/15/16 Mandatory): Promote to foreground immediately
-                // BEFORE acquiring MediaProjection or initializing ScreenCapturerAndroid.
+                // Promote to a mediaProjection foreground service before acquiring MediaProjection.
                 val notification = buildNotification(isPrivacyPaused = false)
                 try {
                     val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
@@ -197,8 +196,7 @@ class ScreenShareService : Service() {
         )
         webRtcManager = manager
 
-        // Step 2: Initialize PeerConnection & promptly acquire MediaProjection via
-        // ScreenCapturerAndroid within the active foreground transition window (< 1500ms).
+        // Initialize PeerConnection and acquire screen capture within the foreground window.
         try {
             manager.initializePeerConnection()
             manager.startParentScreenCapture(
@@ -257,8 +255,7 @@ class ScreenShareService : Service() {
             }
         }
 
-        // Step 3: Attach to the active already-joined SignalingClient and replay any
-        // buffered OFFER / ICE_CANDIDATE messages that arrived while user tapped Start Now.
+        // Attach to SignalingClient and replay any offer or ICE candidates buffered during consent.
         val attachedClient = ParentSessionCoordinator.attachServiceListener { message ->
             if (isStopping.get()) return@attachServiceListener
             when (message) {

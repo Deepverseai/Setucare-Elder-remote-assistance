@@ -748,7 +748,7 @@ private fun SleekTapCursorPointer(
         val tipPx = tipOffsetDp.toPx()
         val tip = Offset(tipPx, tipPx)
 
-        // Thin, crisp ripple waves centered at exact pointer tip
+        // Ripple rings centered at the pointer tip
         drawCircle(
             color = WarmTerracotta.copy(alpha = (1f - ring1Progress) * 0.72f),
             radius = 4.dp.toPx() + 16.dp.toPx() * ring1Progress,
@@ -767,7 +767,7 @@ private fun SleekTapCursorPointer(
             center = tip
         )
 
-        // Precision macOS/Figma-style vector pointer arrow anchored at tip
+        // Vector pointer arrow anchored at the tip
         val cursorPath = Path().apply {
             moveTo(0f, 0f)
             lineTo(0f, 22.dp.toPx())

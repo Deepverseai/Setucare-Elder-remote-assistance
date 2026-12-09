@@ -176,7 +176,7 @@ class SignalingClientTest {
 }
 
 /**
- * Minimal pure-JDK RFC 6455 WebSocket test server requiring zero external test dependencies.
+ * Lightweight RFC 6455 WebSocket server for local signaling tests.
  */
 private class LocalTestWebSocketServer {
     private val serverSocket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))

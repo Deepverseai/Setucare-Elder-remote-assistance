@@ -110,7 +110,7 @@ class SignalingClient(
     fun connect() {
         if (!AppConfig.isSignalingConfigured && signalingUrl == AppConfig.SIGNALING_URL) {
             _state.value = SignalingState.Error(
-                "Signaling server URL is not configured yet. Please update SIGNALING_URL in AppConfig.kt."
+                "Unable to connect: invalid signaling server configuration."
             )
             return
         }

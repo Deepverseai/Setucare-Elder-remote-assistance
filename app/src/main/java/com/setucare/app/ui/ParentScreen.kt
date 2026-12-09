@@ -117,7 +117,7 @@ fun ParentScreen(
         viewModel.refreshPermissions(context)
     }
 
-    // Android 14/15/16 Rule: Request fresh MediaProjection consent every session.
+    // MediaProjection consent must be requested fresh for each session on Android 14+.
     val screenCaptureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -134,7 +134,7 @@ fun ParentScreen(
 
     var consentLaunchedForSession by rememberSaveable { mutableStateOf(false) }
 
-    // Launch MediaProjection consent prompt immediately upon ROOM_JOINED (once per session)
+    // Prompt for screen-capture consent as soon as the session room is joined.
     LaunchedEffect(uiState.session.phase) {
         if (uiState.session.phase == ParentSessionPhase.AWAITING_CAPTURE_CONSENT) {
             if (!consentLaunchedForSession) {
@@ -233,7 +233,7 @@ fun ParentScreen(
                         onEndHelp = { viewModel.endHelpSession(context) }
                     )
                 } else {
-                    // Error banner if present
+                    // Connection or media error banner
                     uiState.session.errorMessage?.let { errorMsg ->
                         ParentErrorCard(
                             message = errorMsg,
@@ -241,7 +241,7 @@ fun ParentScreen(
                         )
                     }
 
-                    // Step 1: 3-Step Pre-Call Setup Checklist
+                    // Pre-call permission checklist
                     ParentSetupChecklistCard(
                         uiState = uiState,
                         onRequestNotifications = {
@@ -261,7 +261,7 @@ fun ParentScreen(
                         }
                     )
 
-                    // Step 2: 6-Digit Pairing Code Entry + Giant Connect Button
+                    // 6-digit pairing code entry and connect button
                     ParentCodeEntryCard(
                         uiState = uiState,
                         onCodeChange = viewModel::updateRoomCode,
@@ -501,7 +501,7 @@ private fun ParentCodeEntryCard(
                 color = colorScheme.onSurfaceVariant
             )
 
-            // 6-digit visual digit boxes (XXX - XXX) backed by BasicTextField for native numeric keyboard & easy paste
+            // 6-digit visual boxes backed by BasicTextField for numeric input and paste
             BasicTextField(
                 value = uiState.roomCodeInput,
                 onValueChange = onCodeChange,
@@ -628,7 +628,7 @@ private fun ParentActiveSessionSection(
     val isPaused = uiState.session.isPrivacyPaused
     val isConnecting = uiState.session.phase == ParentSessionPhase.CONNECTING_WEBRTC
 
-    // Reassuring Status Hero Card
+    // Active session status card
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
@@ -718,7 +718,7 @@ private fun ParentActiveSessionSection(
         }
     }
 
-    // Voice Quick Controls Row (Always labeled for elderly accessibility)
+    // Voice controls row
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -796,7 +796,7 @@ private fun ParentActiveSessionSection(
         }
     }
 
-    // Giant Privacy Pause / Resume Button
+    // Privacy pause / resume control
     Button(
         onClick = onTogglePrivacy,
         shape = RoundedCornerShape(16.dp),
@@ -823,7 +823,7 @@ private fun ParentActiveSessionSection(
         )
     }
 
-    // Giant High-Contrast Crimson End Help Button
+    // End session action button
     Button(
         onClick = onEndHelp,
         shape = RoundedCornerShape(16.dp),

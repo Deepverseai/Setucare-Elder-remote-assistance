@@ -11,11 +11,6 @@
     <string name="home_helper_title">Help Someone</string>
     <string name="home_helper_badge">Helper Mode</string>
     <string name="home_helper_subtitle">View screen, talk &amp; guide with taps</string>
-    <string name="home_signaling_ready">Signaling server configured</string>
-    <string name="home_signaling_waking">Waking up help server…</string>
-    <string name="home_signaling_live_ready">Help server awake &amp; ready</string>
-    <string name="home_signaling_placeholder_title">Server URL Not Set Yet</string>
-    <string name="home_signaling_placeholder_body">Edit SIGNALING_URL in AppConfig.kt before connecting two phones.</string>
 
     <!-- Navigation & common -->
     <string name="action_back">Back</string>
@@ -92,7 +87,7 @@
     <string name="notification_action_pause">Pause</string>
     <string name="notification_action_resume">Resume</string>
 
-    <!-- Onboarding Intro Guiding Cards -->
+    <!-- Onboarding -->
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_get_started">Get Started</string>

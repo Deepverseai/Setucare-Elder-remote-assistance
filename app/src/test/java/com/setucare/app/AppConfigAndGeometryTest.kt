@@ -16,7 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ExampleUnitTest {
+class AppConfigAndGeometryTest {
 
     @Test
     fun `signaling url is configured with wss endpoint and rejects placeholder`() {
