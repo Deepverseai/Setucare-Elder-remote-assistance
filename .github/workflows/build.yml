@@ -75,7 +75,36 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests and build Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace 2>&1 | tee /tmp/gradle-build.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY'
+          import glob, re, xml.etree.ElementTree as ET
+          msgs = []
+          for p in sorted(glob.glob("app/build/test-results/**/*.xml", recursive=True)):
+              try:
+                  root = ET.parse(p).getroot()
+                  for tc in root.findall("testcase"):
+                      for bad in list(tc.findall("failure")) + list(tc.findall("error")):
+                          cls = tc.attrib.get("classname", "")
+                          name = tc.attrib.get("name", "")
+                          txt = (bad.attrib.get("message") or bad.text or "").strip().replace("\n", " | ")
+                          msgs.append(f"TEST_FAIL {cls}#{name}: {txt[:300]}")
+              except Exception:
+                  pass
+          log = open("/tmp/gradle-build.log", errors="replace").read().splitlines()
+          for i, line in enumerate(log):
+              if line.startswith("e: ") or "FAILURE:" in line or "* What went wrong:" in line or line.strip().startswith("> "):
+                  msgs.append(line.strip()[:300])
+          if not msgs:
+              msgs = [l.strip()[:300] for l in log[-10:] if l.strip()]
+          for m in msgs[:10]:
+              print("::error::" + m.replace("%", "%25").replace("\r", "").replace("\n", " "))
+          PY
+          fi
+          exit "$rc"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
