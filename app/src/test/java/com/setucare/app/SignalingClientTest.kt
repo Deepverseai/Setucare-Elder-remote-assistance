@@ -33,23 +33,27 @@ import java.util.concurrent.atomic.AtomicInteger
 class SignalingClientTest {
 
     private lateinit var server: LocalTestWebSocketServer
+    private lateinit var httpClient: OkHttpClient
 
     @Before
     fun setUp() {
         server = LocalTestWebSocketServer()
         server.start()
+        httpClient = OkHttpClient()
     }
 
     @After
     fun tearDown() {
         server.stop()
+        httpClient.dispatcher.executorService.shutdown()
+        httpClient.connectionPool.evictAll()
     }
 
     @Test
     fun `createRoom sends clientId and disconnect sends LEAVE_ROOM`() = runBlocking {
         val client = SignalingClient(
             signalingUrl = server.wsUrl,
-            clientFactory = { OkHttpClient() },
+            clientFactory = { httpClient },
             reconnectDelaysMs = listOf(50L, 50L)
         )
 
@@ -75,7 +79,7 @@ class SignalingClientTest {
     fun `unexpected socket drop triggers backoff reconnect and sends REJOIN_ROOM`() = runBlocking {
         val client = SignalingClient(
             signalingUrl = server.wsUrl,
-            clientFactory = { OkHttpClient() },
+            clientFactory = { httpClient },
             reconnectDelaysMs = listOf(150L, 150L)
         )
 
@@ -125,7 +129,7 @@ class SignalingClientTest {
     fun `terminal server ERROR does not retry reconnect`() = runBlocking {
         val client = SignalingClient(
             signalingUrl = server.wsUrl,
-            clientFactory = { OkHttpClient() },
+            clientFactory = { httpClient },
             reconnectDelaysMs = listOf(30L, 30L)
         )
 
@@ -148,7 +152,7 @@ class SignalingClientTest {
     fun `sendIceRestartRequest and incoming ICE_RESTART_REQUEST round-trip cleanly`() = runBlocking {
         val client = SignalingClient(
             signalingUrl = server.wsUrl,
-            clientFactory = { OkHttpClient() },
+            clientFactory = { httpClient },
             reconnectDelaysMs = listOf(40L)
         )
 

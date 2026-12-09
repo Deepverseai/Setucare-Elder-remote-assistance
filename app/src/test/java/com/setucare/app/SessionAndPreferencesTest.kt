@@ -17,10 +17,6 @@ import com.setucare.app.webrtc.DataChannelControlEvent
 import com.setucare.app.webrtc.GestureProtocol
 import com.setucare.app.webrtc.SwipeDirection
 import com.setucare.app.config.AppConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,57 +167,65 @@ class SessionAndPreferencesTest {
     }
 
     @Test
-    fun `parent session coordinator surfaces error when signaling drops during capture consent`() = runBlocking(Dispatchers.Main) {
+    fun `parent session coordinator surfaces error when signaling drops during capture consent`() {
         ParentSessionCoordinator.endSession()
         val (server, wsUrl, serverThread) = startOneShotWsServer("""{"type":"ROOM_JOINED","roomCode":"482910"}""")
+        val httpClient = OkHttpClient()
 
         try {
             val client = SignalingClient(
                 signalingUrl = wsUrl,
-                clientFactory = { OkHttpClient() },
+                clientFactory = { httpClient },
                 reconnectDelaysMs = emptyList()
             )
             ParentSessionCoordinator.beginJoinRoom("482910", client)
-            withTimeout(3000) {
-                while (ParentSessionCoordinator.snapshot.value.phase != ParentSessionPhase.ERROR) {
-                    Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    delay(20L)
-                }
+            val deadline = System.currentTimeMillis() + 5000L
+            while (ParentSessionCoordinator.snapshot.value.phase != ParentSessionPhase.ERROR &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(20L)
             }
             val snap = ParentSessionCoordinator.snapshot.value
             assertEquals(ParentSessionPhase.ERROR, snap.phase)
             assertFalse(snap.errorMessage.isNullOrBlank())
         } finally {
             ParentSessionCoordinator.endSession()
+            httpClient.dispatcher.executorService.shutdown()
+            httpClient.connectionPool.evictAll()
             server.close()
             serverThread.join(1000)
         }
     }
 
     @Test
-    fun `helper viewmodel transitions to error instead of hanging on unexpected socket close`() = runBlocking(Dispatchers.Main) {
+    fun `helper viewmodel transitions to error instead of hanging on unexpected socket close`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val (server, wsUrl, serverThread) = startOneShotWsServer("""{"type":"ROOM_CREATED","roomCode":"778899"}""")
+        val httpClient = OkHttpClient()
 
         val viewModel = HelperViewModel(app) {
             SignalingClient(
                 signalingUrl = wsUrl,
-                clientFactory = { OkHttpClient() },
+                clientFactory = { httpClient },
                 reconnectDelaysMs = emptyList()
             )
         }
         try {
             viewModel.ensureRoomStarted()
-            withTimeout(3000) {
-                while (viewModel.uiState.value.phase != HelperSessionPhase.ERROR) {
-                    Shadows.shadowOf(Looper.getMainLooper()).idle()
-                    delay(20L)
-                }
+            val deadline = System.currentTimeMillis() + 5000L
+            while (viewModel.uiState.value.phase != HelperSessionPhase.ERROR &&
+                System.currentTimeMillis() < deadline
+            ) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(20L)
             }
             assertEquals(HelperSessionPhase.ERROR, viewModel.uiState.value.phase)
             assertFalse(viewModel.uiState.value.errorMessage.isNullOrBlank())
         } finally {
             viewModel.endSession()
+            httpClient.dispatcher.executorService.shutdown()
+            httpClient.connectionPool.evictAll()
             server.close()
             serverThread.join(1000)
         }
