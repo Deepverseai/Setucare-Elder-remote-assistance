@@ -23,7 +23,6 @@
     <string name="action_allow">Allow</string>
     <string name="action_open_settings">Open Settings</string>
     <string name="status_ready">Ready</string>
-    <string name="status_needed">Needed</string>
     <string name="status_reconnecting">Connection blinked — reconnecting…</string>
     <string name="status_peer_reconnecting">Waiting for family member to reconnect…</string>
     <string name="error_signaling_lost">Lost connection to help server. Please tap Try Again.</string>
@@ -66,9 +65,6 @@
     <string name="helper_code_copied">Code copied</string>
     <string name="helper_share_whatsapp">Share on WhatsApp</string>
     <string name="helper_share_message">Open %1$s on your phone, tap I Need Help, and enter this 6-digit code: %2$s</string>
-    <string name="helper_tap_hint">Tap to point • Swipe</string>
-    <string name="helper_swipe_up_btn">Up</string>
-    <string name="helper_swipe_down_btn">Down</string>
     <string name="helper_connecting_video">Connecting to your parent’s screen…</string>
     <string name="helper_privacy_paused_title">Screen Paused for Privacy</string>
     <string name="helper_privacy_paused_body">Parent paused screen for privacy (UPI / Banking). Voice call is still active.</string>
@@ -78,12 +74,9 @@
     <string name="helper_mic_permission_body">Please allow microphone access so you can talk with your parent while guiding them.</string>
 
     <!-- Overlay & Notification -->
-    <string name="overlay_pill_live">Helping</string>
-    <string name="overlay_pill_paused">Paused</string>
     <string name="overlay_pill_pause">Pause</string>
     <string name="overlay_pill_resume">Resume</string>
     <string name="overlay_pill_end">End</string>
-    <string name="overlay_tap_here">Tap here</string>
     <string name="overlay_swipe_up">Swipe up</string>
     <string name="overlay_swipe_down">Swipe down</string>
     <string name="overlay_swipe_left">Swipe left</string>

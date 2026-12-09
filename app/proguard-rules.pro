@@ -24,6 +24,3 @@
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 -keep class io.getstream.webrtc.** { *; }
-
-# Lottie Compose
--keep class com.airbnb.lottie.** { *; }
