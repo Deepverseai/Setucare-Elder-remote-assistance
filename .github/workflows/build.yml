@@ -95,9 +95,15 @@ jobs:
               except Exception:
                   pass
           log = open("/tmp/gradle-build.log", errors="replace").read().splitlines()
-          for i, line in enumerate(log):
-              if line.startswith("e: ") or "FAILURE:" in line or "* What went wrong:" in line or line.strip().startswith("> "):
-                  msgs.append(line.strip()[:300])
+          in_failure = False
+          for line in log:
+              s = line.strip()
+              if s.startswith("* What went wrong:") or "FAILURE:" in line:
+                  in_failure = True
+              elif s.startswith("* Try:"):
+                  in_failure = False
+              if s.startswith("e: ") or (in_failure and s):
+                  msgs.append(s[:300])
           if not msgs:
               msgs = [l.strip()[:300] for l in log[-10:] if l.strip()]
           for m in msgs[:10]:
